@@ -15,7 +15,10 @@ permissions:
 env:
   # Locally verified toolchain pin, enforced fail-closed by
   # scripts/ci-install-moonbit.sh (the official CDN has no versioned keys).
-  EXPECTED_MOON_VERSION: "0.1.20261117"
+  # Verified 2026-11-28 on Windows: moon 0.1.20261126, moonc v1.0.0-rc1
+  # (MoonBit 1.0 release candidate) — fmt/check/test green on all four
+  # backends, both examples runnable, packaging dry-run accepted.
+  EXPECTED_MOON_VERSION: "0.1.20261126"
 
 jobs:
   check:
@@ -29,6 +32,9 @@ jobs:
         run: moon fmt --check
       - name: Check (deny warnings)
         run: moon check --deny-warn
+      # Build the library and both examples on the default target (wasm).
+      - name: Build
+        run: moon build
 
   test:
     name: Unit & Integration Tests
@@ -65,6 +71,8 @@ jobs:
         run: bash scripts/ci-install-moonbit.sh
       - name: Check (${{ matrix.target }})
         run: moon check --target ${{ matrix.target }} --deny-warn
+      - name: Build (${{ matrix.target }})
+        run: moon build --target ${{ matrix.target }}
       - name: Test (${{ matrix.target }})
         run: moon test --target ${{ matrix.target }}
 

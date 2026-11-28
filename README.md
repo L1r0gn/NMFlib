@@ -39,15 +39,38 @@
 
 提供矩阵校验、统一错误处理、收敛判断、模型状态保护和随机种子可复现能力。
 
-## 安装
+## 环境要求
 
-发布到 Mooncakes 后，可以使用：
+- MoonBit 工具链：`moonc >= 1.0.0-rc1`。已验证版本 `moon 0.1.20261126` / `moonc v1.0.0-rc1`。
+- 无额外运行时依赖；仅数值参考验证脚本需要 Python 3.10 与 scikit-learn 1.7.2。
 
-```bash
-moon add L1r0gn/nmf
+## 项目结构
+
+```text
+src/                         库实现与测试（同一包内）
+  matrix.mbt                 矩阵类型、构造与校验
+  loss.mbt                   Frobenius / 广义 KL 目标函数
+  solver_mu.mbt              乘法更新求解器
+  solver_cd.mbt              循环坐标下降求解器
+  init.mbt svd_internal.mbt random.mbt    Random / NNDSVD / NNDSVDa 初始化
+  nmf.mbt                    模型 API：fit / transform / inverse_transform 等
+  metrics.mbt                Hoyer 稀疏度
+  *_test.mbt                 自动化测试（含数值 fixture、属性测试、fuzz）
+examples/quickstart/         最小可运行示例
+examples/topic_modeling/     主题建模应用示例
+validation/sklearn_reference/  scikit-learn 独立数值参考验证（可选工具）
+scripts/                     CI 工具链安装、fixture 生成
 ```
 
-当前也可以通过源码运行：
+## 安装
+
+模块名 `L1r0gn/NMFlib`，已发布到 Mooncakes（`0.1.0`）：
+
+```bash
+moon add L1r0gn/NMFlib
+```
+
+当前也可以通过源码运行（需 `moonc >= 1.0.0-rc1`）：
 
 ```bash
 git clone https://github.com/L1r0gn/NMFlib.git
@@ -61,47 +84,22 @@ moon run examples/quickstart
 
 ```moonbit
 fn main {
-  let v = match @nmf.Matrix::new(
+  let v = @nmf.Matrix::new(
     3,
     3,
-    [1.0, 2.0, 0.0,
-     3.0, 0.0, 4.0,
-     0.0, 5.0, 6.0],
-  ) {
-    Ok(m) => m
-    Err(e) => abort("Matrix creation failed: \{e}")
-  }
+    [1.0, 2.0, 0.0, 3.0, 0.0, 4.0, 0.0, 5.0, 6.0],
+  ).unwrap()
 
-  let config = @nmf.NMFConfig::new(
-    n_components=2,
-    seed=42UL,
-  )
-
+  let config = @nmf.NMFConfig::new(n_components=2, seed=42UL)
   let model = @nmf.NMF::new(config)
+  model.fit(v).unwrap()
 
-  match model.fit(v) {
-    Ok(_) => ()
-    Err(e) => abort("NMF failed: \{e}")
-  }
+  let w = model.w().unwrap()
+  let h = model.h().unwrap()
 
-  let w = match model.w() {
-    Ok(m) => m
-    Err(e) => abort("Failed to get W: \{e}")
-  }
-
-  let h = match model.h() {
-    Ok(m) => m
-    Err(e) => abort("Failed to get H: \{e}")
-  }
-
-  let error = match model.reconstruction_error(v) {
-    Ok(x) => x
-    Err(e) => abort("Failed to calculate error: \{e}")
-  }
-
-  println("W: \{w.rows()}x\{w.cols()}")
-  println("H: \{h.rows()}x\{h.cols()}")
-  println("Reconstruction error: \{error}")
+  println("W: \{w.rows()}x\{w.cols()}, H: \{h.rows()}x\{h.cols()}")
+  println("iterations=\{model.n_iter().unwrap()}, converged=\{model.converged().unwrap()}")
+  println("reconstruction error = \{model.reconstruction_error(v).unwrap()}")
 }
 ```
 
@@ -114,11 +112,12 @@ moon run examples/quickstart
 实际输出：
 
 ```text
-W: 3x2
-H: 2x3
+W: 3x2, H: 2x3
 iterations=64, converged=true
 reconstruction error = 1.8065620213588327
 ```
+
+以上为精简版；`examples/quickstart/main.mbt` 提供同一流程的完整示例，逐项处理 `Result` 错误而不使用 `unwrap()`。
 
 ## 模型配置
 
@@ -207,11 +206,16 @@ moon run examples/topic_modeling
 - Python Reference Smoke；
 - Quickstart 与 Topic Modeling 自动运行检查。
 
-运行测试：
+运行检查、构建与测试：
 
 ```bash
 moon fmt --check
 moon check --deny-warn
+
+moon build
+moon build --target wasm-gc
+moon build --target js
+moon build --target native
 
 moon test
 moon test --target wasm-gc
@@ -219,7 +223,7 @@ moon test --target native
 moon test --target js
 ```
 
-GitHub Actions 自动执行代码检查、测试、后端兼容性和 Python 参考验证，并运行两个应用示例。
+GitHub Actions 自动执行代码检查（`fmt --check`、`check --deny-warn`）、四个后端的构建与测试、Python 参考验证，并运行两个应用示例。
 
 ## 当前限制
 

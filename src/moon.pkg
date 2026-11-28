@@ -4,5 +4,5 @@ import {
 }
 
 import {
-  "L1r0gn/nmf/src" @nmf,
+  "L1r0gn/NMFlib/src" @nmf,
 } for "test"

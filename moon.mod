@@ -1,4 +1,4 @@
-name = "L1r0gn/nmf"
+name = "L1r0gn/NMFlib"
 
 version = "0.1.0"
 

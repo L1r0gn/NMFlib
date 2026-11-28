@@ -9,6 +9,10 @@ pkg.generated.mbti
 # Local planning/architecture docs (kept on disk, not published)
 docs/
 PLAN.md
+项目申报书.md
+
+# Local agent scratch (memory notes, session traces)
+.workbuddy/
 
 # OS / editor noise
 .DS_Store
