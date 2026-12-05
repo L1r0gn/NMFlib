@@ -1,17 +1,4 @@
 ///|
-/// Denominator floor for multiplicative updates.
-///
-/// We use `max(den, MU_EPS)` rather than `den + MU_EPS`: whenever the
-/// denominator is meaningful (>= 1e-10) the update is *exactly* the
-/// Lee–Seung ratio, so the protection never perturbs the optimization
-/// objective. The floor engages only for numerically-zero denominators;
-/// there the numerator (which shares the same W/H factors) is also ~0, the
-/// ratio is meaningless, and flooring prevents 0/0 NaNs and unbounded
-/// growth. 1e-10 sits far below any meaningful Gram-matrix magnitude for
-/// unit-scale data while staying well above Double rounding noise.
-let mu_eps : Double = 1.0e-10
-
-///|
 /// Solver output: factors plus honest training metadata.
 priv struct MuFit {
   w : Matrix
@@ -22,11 +9,132 @@ priv struct MuFit {
 }
 
 ///|
-/// Relative objective change `|F_t − F_{t−1}| / max(1, |F_{t−1}|)`;
-/// the `max(1, ·)` avoids division by zero near F = 0.
-fn rel_change(f : Double, prev : Double) -> Double {
-  let base = if prev.abs() > 1.0 { prev.abs() } else { 1.0 }
-  (f - prev).abs() / base
+/// Rounding-noise level of the Frobenius objective, as a fraction of
+/// `½‖V‖²_F` (the objective of the trivial all-zero factorization). Used as the
+/// absolute escape hatch of the convergence test, which keeps that test
+/// invariant under a rescaling of V.
+let frobenius_noise_rel : Double = 1.0e-16
+
+///|
+/// Rounding-noise level of the KL objective, as a fraction of `ΣV`. The KL
+/// terms `V·log(V/WH) − V + WH` cancel to second order, so the computed
+/// objective carries an absolute error of about `1e-16·ΣV` even though the true
+/// divergence keeps shrinking.
+let kl_noise_rel : Double = 1.0e-16
+
+///|
+/// Noise floor of the Frobenius objective for the given data: `½‖V‖²_F`
+/// scaled by `frobenius_noise_rel`. A non-finite sum (data beyond the
+/// representable range) yields 0, which degrades the test to a purely
+/// relative one instead of inventing a threshold.
+fn frobenius_noise_floor(v : Matrix) -> Double {
+  let mut s = 0.0
+  for x in v.data {
+    s = s + x * x
+  }
+  if s.is_nan() || s.is_inf() {
+    return 0.0
+  }
+  frobenius_noise_rel * 0.5 * s
+}
+
+///|
+/// Noise floor of the KL objective for the given data: `ΣV` scaled by
+/// `kl_noise_rel`.
+fn kl_noise_floor(v : Matrix) -> Double {
+  let mut s = 0.0
+  for x in v.data {
+    s = s + x
+  }
+  if s.is_nan() || s.is_inf() {
+    return 0.0
+  }
+  kl_noise_rel * s
+}
+
+///|
+/// Smallest positive normal double. Below it a value keeps only a handful of
+/// significant bits (the subnormal grid is `4.9e-324` wide), so differences of
+/// such values are quantized and an "unchanged objective" no longer proves
+/// stagnation.
+let min_normal : Double = 2.2250738585072014e-308
+
+///|
+/// Rejects data whose squared magnitude is not representable with full
+/// precision. The Frobenius solvers form `WᵀW·H` and `½‖V−WH‖²_F`, both
+/// quadratic or higher in the data scale, so `‖V‖²_F` is the first quantity to
+/// lose precision. Once it drops below the normal range two things go wrong:
+/// every denominator collapses towards zero and the factors decay to zero, and
+/// the objective itself is quantized so coarsely that the convergence test can
+/// no longer tell progress from stagnation — a near-zero reconstruction that
+/// would then be reported as converged. Reporting the range violation is the
+/// only honest option. An all-zero matrix is legal and passes: it has no scale
+/// to represent.
+fn require_frobenius_scale(v : Matrix) -> Result[Unit, NMFError] {
+  let mut s = 0.0
+  for x in v.data {
+    s = s + x * x
+  }
+  if s.is_nan() || s.is_inf() {
+    return Err(NumericalError("Frobenius solver: ‖V‖²_F overflowed"))
+  }
+  if s < min_normal {
+    for x in v.data {
+      if x != 0.0 {
+        return Err(
+          NumericalError(
+            "Frobenius solver: ‖V‖²_F is subnormal or underflowed; the data magnitude is below the representable range",
+          ),
+        )
+      }
+    }
+  }
+  Ok(())
+}
+
+///|
+/// Scale-free convergence test: the objective has converged when its change
+/// is small *relative to itself* (`|F − F_prev| <= tol·|F_prev|`) or when it
+/// has reached the rounding-noise level `noise` of the data at hand, where no
+/// further progress is representable.
+///
+/// Both clauses are needed. An absolute denominator floor (the previous
+/// `max(1, |F_prev|)`) made every objective below 1 — any low-magnitude V,
+/// where `F = ½‖V−WH‖²_F` is far below 1 — look converged after a single
+/// iteration no matter how poor the fit was. A purely relative test, on the
+/// other hand, never settles on an exactly decomposable matrix, because the
+/// objective decays geometrically into the rounding-noise floor and then
+/// jitters there.
+///
+/// `F <= noise` is honest by construction: `noise = 1e-16·½‖V‖²_F` bounds the
+/// relative reconstruction error by `1e-8`. The other two clauses compare
+/// differences of successive objectives, so they are only trusted while the
+/// objective is a normal double; below that range a quantized `ΔF = 0` would
+/// claim convergence for a fit that is still improving, and the run simply
+/// continues instead.
+///
+/// `tol = 0` keeps its documented meaning: only an unchanged objective counts
+/// as converged.
+fn converged_within(
+  f : Double,
+  prev : Double,
+  noise : Double,
+  tol : Double,
+) -> Bool {
+  let delta = (f - prev).abs()
+  if tol <= 0.0 {
+    // Documented meaning: only an unchanged objective counts. Below the
+    // normal range an unchanged objective proves nothing (quantization), so
+    // only the trivially zero objective qualifies.
+    return delta == 0.0 && (prev == 0.0 || prev.abs() >= min_normal)
+  }
+  if f <= noise {
+    return true
+  }
+  if prev.abs() < min_normal {
+    return false
+  }
+  delta <= tol * prev.abs() || delta <= noise
 }
 
 ///|
@@ -35,14 +143,20 @@ fn rel_change(f : Double, prev : Double) -> Double {
 ///
 /// Per outer iteration, H is updated first, then W:
 /// ```text
-/// H ← H ⊙ (WᵀV) ⊘ max((WᵀW)H + l1 + l2·H, ε)
-/// W ← W ⊙ (VHᵀ) ⊘ max(W(HHᵀ) + l1 + l2·W, ε)
+/// H ← H ⊙ (WᵀV) ⊘ ((WᵀW)H + l1 + l2·H)
+/// W ← W ⊙ (VHᵀ) ⊘ (W(HHᵀ) + l1 + l2·W)
 /// ```
 /// The `l1` term is the derivative of `l1·ΣH`, the `l2·H` term the derivative
 /// of `(l2/2)‖H‖²_F`; both enter the denominator exactly as the auxiliary
 /// (majorize–minimize) function prescribes, so each step never increases the
 /// regularized objective. With `no_reg` the denominators are bit-for-bit the
 /// pre-T12 values.
+/// Every strictly positive denominator is used exactly — no epsilon floor, so
+/// the update stays scale-invariant for low-magnitude V. A zero denominator
+/// means the matching W column is zero *and* there is no regularization
+/// gradient; the numerator `WᵀV` is then zero as well (or the entry itself is
+/// zero), so the coordinate cannot influence WH and is canonicalized to zero
+/// instead of dividing by zero.
 /// Gram matrices WᵀW and HHᵀ are reused so each iteration costs
 /// O(ndk + nk² + dk²) instead of recomputing full triple products.
 /// The true regularized objective is recomputed from a fresh WH every
@@ -79,6 +193,10 @@ fn mu_frobenius_fit_from(
   let n = v.rows
   let d = v.cols
   let k = w.cols
+  match require_frobenius_scale(v) {
+    Ok(_) => ()
+    Err(e) => return Err(e)
+  }
   // Scratch buffers allocated once and reused every iteration.
   let wv = zeros_buf(k, d) // WᵀV
   let ww = zeros_buf(k, k) // WᵀW
@@ -92,6 +210,7 @@ fn mu_frobenius_fit_from(
     Ok(f) => f
     Err(e) => return Err(e)
   }
+  let noise = frobenius_noise_floor(v)
   let mut loss = prev
   let mut n_iter = 0
   let mut converged = false
@@ -103,8 +222,11 @@ fn mu_frobenius_fit_from(
     matmul_into(ww, h, wwh)
     for idx in 0..<h.data.length() {
       let den = wwh.data[idx] + reg.l1 + reg.l2 * h.data[idx]
-      let floored = if den > mu_eps { den } else { mu_eps }
-      h.data[idx] = h.data[idx] * wv.data[idx] / floored
+      if den > 0.0 {
+        h.data[idx] = h.data[idx] * wv.data[idx] / den
+      } else {
+        h.data[idx] = 0.0
+      }
     }
     if !all_finite(h.data) {
       return Err(NumericalError("H became non-finite during MU updates"))
@@ -115,8 +237,11 @@ fn mu_frobenius_fit_from(
     matmul_into(w, hh, whht)
     for idx in 0..<w.data.length() {
       let den = whht.data[idx] + reg.l1 + reg.l2 * w.data[idx]
-      let floored = if den > mu_eps { den } else { mu_eps }
-      w.data[idx] = w.data[idx] * vht.data[idx] / floored
+      if den > 0.0 {
+        w.data[idx] = w.data[idx] * vht.data[idx] / den
+      } else {
+        w.data[idx] = 0.0
+      }
     }
     if !all_finite(w.data) {
       return Err(NumericalError("W became non-finite during MU updates"))
@@ -128,7 +253,7 @@ fn mu_frobenius_fit_from(
       Err(e) => return Err(e)
     }
     loss = f
-    if rel_change(f, prev) < tol {
+    if converged_within(f, prev, noise, tol) {
       converged = true
       break
     }
@@ -158,6 +283,10 @@ fn mu_frobenius_transform(
   let m = x.rows
   let k = h.rows
   let d = h.cols
+  match require_frobenius_scale(x) {
+    Ok(_) => ()
+    Err(e) => return Err(e)
+  }
   let w = match random_init_w(x, k, seed) {
     Ok(w) => w
     Err(e) => return Err(e)
@@ -173,12 +302,16 @@ fn mu_frobenius_transform(
     Ok(f) => f
     Err(e) => return Err(e)
   }
+  let noise = frobenius_noise_floor(x)
   for _ in 1..<=max_iter {
     matmul_into(w, hh, whht)
     for idx in 0..<w.data.length() {
       let den = whht.data[idx] + reg.l1 + reg.l2 * w.data[idx]
-      let floored = if den > mu_eps { den } else { mu_eps }
-      w.data[idx] = w.data[idx] * vht.data[idx] / floored
+      if den > 0.0 {
+        w.data[idx] = w.data[idx] * vht.data[idx] / den
+      } else {
+        w.data[idx] = 0.0
+      }
     }
     if !all_finite(w.data) {
       return Err(NumericalError("W became non-finite during transform updates"))
@@ -188,7 +321,7 @@ fn mu_frobenius_transform(
       Ok(x) => x
       Err(e) => return Err(e)
     }
-    if rel_change(f, prev) < tol {
+    if converged_within(f, prev, noise, tol) {
       break
     }
     prev = f
@@ -378,7 +511,8 @@ fn kl_update_w_from_ratio(
 /// MU-KL fit. Each iteration recomputes WH and R before H, recomputes them
 /// after H, then updates W; the true regularized generalized KL divergence
 /// drives the convergence test. This is a separate branch from Frobenius MU:
-/// the Frobenius update rules and their epsilon semantics are unchanged.
+/// the Frobenius update rules and their zero-denominator semantics are
+/// unchanged, and the shared scale-free convergence test applies here too.
 fn mu_kl_fit(
   v : Matrix,
   k : Int32,
@@ -422,6 +556,7 @@ fn mu_kl_fit_from(
     Ok(x) => x
     Err(e) => return Err(e)
   }
+  let noise = kl_noise_floor(v)
   let mut loss = prev
   let mut n_iter = 0
   let mut converged = false
@@ -451,7 +586,7 @@ fn mu_kl_fit_from(
       Err(e) => return Err(e)
     }
     loss = f
-    if rel_change(f, prev) < tol {
+    if converged_within(f, prev, noise, tol) {
       converged = true
       break
     }
@@ -491,6 +626,7 @@ fn mu_kl_transform(
     Ok(x) => x
     Err(e) => return Err(e)
   }
+  let noise = kl_noise_floor(x)
   for _ in 1..<=max_iter {
     match kl_ratio_into(x, wh, ratio) {
       Ok(_) => ()
@@ -505,7 +641,7 @@ fn mu_kl_transform(
       Ok(x) => x
       Err(e) => return Err(e)
     }
-    if rel_change(f, prev) < tol {
+    if converged_within(f, prev, noise, tol) {
       break
     }
     prev = f

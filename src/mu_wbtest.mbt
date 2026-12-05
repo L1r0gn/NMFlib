@@ -18,12 +18,31 @@ fn unwrap_fit(r : Result[MuFit, NMFError]) -> MuFit {
 }
 
 ///|
-test "wb mu: rel_change handles near-zero objective" {
-  assert_eq(rel_change(0.0, 0.0), 0.0)
-  assert_eq(rel_change(1.0e-12, 0.0), 1.0e-12)
-  assert_eq(rel_change(5.0, 4.0), 0.25)
-  // base is floored at 1 for small objectives
-  assert_eq(rel_change(0.5, 0.25), 0.25)
+test "wb mu: convergence test is scale free" {
+  // Low-magnitude objectives are judged relatively, never against an absolute
+  // floor of 1: a 50% relative drop must not look converged at tol = 1e-4.
+  assert_true(!converged_within(5.0e-9, 1.0e-8, 1.0e-16, 1.0e-4))
+  assert_true(converged_within(1.0e-8 + 1.0e-15, 1.0e-8, 1.0e-16, 1.0e-4))
+  // An objective at or below the rounding-noise level is converged even when
+  // its relative change is large (exactly decomposable input decaying into the
+  // noise floor).
+  assert_true(converged_within(1.0e-18, 1.0e-17, 1.0e-16, 1.0e-4))
+  // A change below the noise level is converged even if the objective is not.
+  assert_true(converged_within(1.0, 1.0 + 1.0e-17, 1.0e-16, 1.0e-4))
+  // Zero noise with a zero previous objective: any increase is not converged,
+  // an unchanged objective is.
+  assert_true(converged_within(0.0, 0.0, 0.0, 1.0e-4))
+  assert_true(!converged_within(1.0e-12, 0.0, 0.0, 1.0e-4))
+  // tol = 0 only accepts an unchanged objective.
+  assert_true(!converged_within(1.0, 0.5, 1.0e-16, 0.0))
+  assert_true(converged_within(0.5, 0.5, 1.0e-16, 0.0))
+  // A subnormal objective is quantized to a few ulps, so an unchanged value
+  // proves nothing: only a residual that underflowed to zero may be reported
+  // as converged.
+  assert_true(!converged_within(1.0e-320, 1.0e-320, 0.0, 1.0e-4))
+  assert_true(!converged_within(1.0e-320, 1.0e-320, 0.0, 0.0))
+  assert_true(converged_within(0.0, 1.0e-320, 0.0, 1.0e-4))
+  assert_true(converged_within(0.0, 0.0, 0.0, 0.0))
 }
 
 ///|

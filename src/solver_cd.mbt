@@ -249,6 +249,10 @@ fn cd_frobenius_fit_from(
   let n = v.rows
   let d = v.cols
   let k = w.cols
+  match require_frobenius_scale(v) {
+    Ok(_) => ()
+    Err(e) => return Err(e)
+  }
   // Buffers allocated once and reused across iterations.
   let wtw = zeros_buf(k, k) // WᵀW
   let wv = zeros_buf(k, d) // WᵀV
@@ -261,6 +265,7 @@ fn cd_frobenius_fit_from(
     Ok(f) => f
     Err(e) => return Err(e)
   }
+  let noise = frobenius_noise_floor(v)
   let mut loss = prev
   let mut n_iter = 0
   let mut converged = false
@@ -297,7 +302,7 @@ fn cd_frobenius_fit_from(
       Err(e) => return Err(e)
     }
     loss = f
-    if rel_change(f, prev) < tol {
+    if converged_within(f, prev, noise, tol) {
       converged = true
       break
     }
@@ -326,6 +331,10 @@ fn cd_frobenius_transform(
   let m = x.rows
   let k = h.rows
   let d = h.cols
+  match require_frobenius_scale(x) {
+    Ok(_) => ()
+    Err(e) => return Err(e)
+  }
   let w = match random_init_w(x, k, seed) {
     Ok(w) => w
     Err(e) => return Err(e)
@@ -344,6 +353,7 @@ fn cd_frobenius_transform(
     Ok(f) => f
     Err(e) => return Err(e)
   }
+  let noise = frobenius_noise_floor(x)
   for _ in 1..<=max_iter {
     match cd_update_w(hh, vht, w, grad, reg) {
       Ok(_) => ()
@@ -354,7 +364,7 @@ fn cd_frobenius_transform(
       Ok(x) => x
       Err(e) => return Err(e)
     }
-    if rel_change(f, prev) < tol {
+    if converged_within(f, prev, noise, tol) {
       break
     }
     prev = f

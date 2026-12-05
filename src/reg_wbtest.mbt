@@ -175,8 +175,11 @@ fn rg_mu_frobenius_step(
         den = den + w.data[i * k + p] * wh_ij
       }
       den = den + reg.l1 + reg.l2 * h0.data[p * d + j]
-      let floored = if den > 1.0e-10 { den } else { 1.0e-10 }
-      h.data[p * d + j] = h0.data[p * d + j] * num / floored
+      h.data[p * d + j] = if den > 0.0 {
+        h0.data[p * d + j] * num / den
+      } else {
+        0.0
+      }
     }
   }
   // W update with the updated H.
@@ -195,8 +198,11 @@ fn rg_mu_frobenius_step(
         den = den + wh_ij * h.data[p * d + j]
       }
       den = den + reg.l1 + reg.l2 * w.data[i * k + p]
-      let floored = if den > 1.0e-10 { den } else { 1.0e-10 }
-      w.data[i * k + p] = w0.data[i * k + p] * num / floored
+      w.data[i * k + p] = if den > 0.0 {
+        w0.data[i * k + p] * num / den
+      } else {
+        0.0
+      }
     }
   }
   (w, h)
@@ -675,8 +681,11 @@ fn rg_mu_frobenius_w_step(
         den = den + wh_ij * h.data[p * d + j]
       }
       den = den + reg.l1 + reg.l2 * w.data[i * k + p]
-      let floored = if den > 1.0e-10 { den } else { 1.0e-10 }
-      w.data[i * k + p] = w0.data[i * k + p] * num / floored
+      w.data[i * k + p] = if den > 0.0 {
+        w0.data[i * k + p] * num / den
+      } else {
+        0.0
+      }
     }
   }
   w
