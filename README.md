@@ -64,7 +64,7 @@ scripts/                     CI 工具链安装、fixture 生成
 
 ## 安装
 
-模块名 `L1r0gn/NMFlib`，已发布到 Mooncakes（`0.1.0`）：
+模块名 `L1r0gn/NMFlib`，已发布到 Mooncakes（`0.1.1`）：
 
 ```bash
 moon add L1r0gn/NMFlib
@@ -200,7 +200,7 @@ moon run examples/topic_modeling
 
 当前测试体系包括：
 
-- 209 项自动化测试；
+- 214 项自动化测试；
 - wasm、wasm-gc、native、js 四个后端；
 - 21 个固定数值参考 Fixtures；
 - Python Reference Smoke；
