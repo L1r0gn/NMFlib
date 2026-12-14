@@ -274,17 +274,28 @@ pub fn matmul_a_bt(a : Matrix, b : Matrix) -> Result[Matrix, NMFError] {
 }
 
 ///|
-/// Frobenius norm `sqrt(Σ x²)`. Returns `NumericalError` if the accumulated
-/// sum of squares overflows to a non-finite value.
+/// Accumulate a scaled sum of squares. Only ratios bounded by one are
+/// squared, so a representable norm survives overflow or underflow of x².
 pub fn frobenius_norm(a : Matrix) -> Result[Double, NMFError] {
-  let mut s = 0.0
-  for x in a.data {
-    s = s + x * x
+  let mut scale = 0.0
+  let mut ssq = 0.0
+  for value in a.data {
+    let x = value.abs()
+    if x.is_nan() || x.is_inf() {
+      return Err(NumericalError("non-finite entry in Frobenius norm"))
+    }
+    if x > scale {
+      let ratio = scale / x
+      ssq = 1.0 + ssq * ratio * ratio
+      scale = x
+    } else if x > 0.0 {
+      let ratio = x / scale
+      ssq += ratio * ratio
+    }
   }
-  if s.is_nan() || s.is_inf() {
-    return Err(
-      NumericalError("Frobenius norm overflowed to a non-finite value"),
-    )
+  let norm = scale * ssq.sqrt()
+  if norm.is_inf() {
+    return Err(NumericalError("Frobenius norm overflowed"))
   }
-  Ok(s.sqrt())
+  Ok(norm)
 }

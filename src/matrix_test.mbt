@@ -240,6 +240,7 @@ test "matrix: frobenius norm hand-computed" {
 
 ///|
 test "matrix: frobenius norm overflow is an error, not Infinity" {
-  let big = mat(1, 2, [1.0e200, 1.0e200])
+  // The norm itself must exceed Double.MAX, not just the squared norm.
+  let big = mat(1, 2, [1.5e308, 1.5e308])
   assert_true(@nmf.frobenius_norm(big) is Err(@nmf.NumericalError(_)))
 }

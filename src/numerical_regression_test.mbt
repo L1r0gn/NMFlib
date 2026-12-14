@@ -112,3 +112,70 @@ test "KL rank-one fit and prediction succeed across scales" {
     }
   }
 }
+
+///|
+test "MU preserves extreme mixed-scale rows and columns in fit and transform" {
+  for
+    data in [
+      [1.0e-150, 2.0e-150, 1.0e-185, 2.0e-185],
+      [1.0e-150, 1.0e-185, 2.0e-150, 2.0e-185],
+    ] {
+    let v = @nmf.Matrix::new(2, 2, data).unwrap()
+    for seed in [0UL, 42UL, 99UL] {
+      let m = @nmf.NMF::new(@nmf.NMFConfig::new(n_components=1, seed~))
+      let w = m.fit_transform(v).unwrap()
+      let y = m.inverse_transform(w).unwrap()
+      for j in 0..<4 {
+        assert_true((y.data[j] / data[j] - 1.0).abs() < 1.0e-12)
+      }
+      let z = m.inverse_transform(m.transform(v).unwrap()).unwrap()
+      for j in 0..<4 {
+        assert_true((z.data[j] / data[j] - 1.0).abs() < 1.0e-12)
+      }
+    }
+  }
+}
+
+///|
+test "Frobenius norm handles representable norms with unrepresentable squares" {
+  for s in [1.0e-300, 1.0e-200, 1.0e200, 1.0e300] {
+    let a = @nmf.Matrix::new(1, 2, [-3.0 * s, 4.0 * s]).unwrap()
+    assert_true((@nmf.frobenius_norm(a).unwrap() / s - 5.0).abs() < 1.0e-12)
+  }
+}
+
+///|
+test "reconstruction error stays nonzero when the squared residual underflows" {
+  let m = @nmf.NMF::new(
+    @nmf.NMFConfig::new(n_components=1, loss=@nmf.KLDivergence),
+  )
+  assert_eq(m.fit(@nmf.Matrix::new(1, 1, [1.0e-200]).unwrap()), Ok(()))
+  for target in [2.0e-200, 1.0e200] {
+    let v = @nmf.Matrix::new(1, 1, [target]).unwrap()
+    let expected = target - 1.0e-200
+    assert_true(
+      (m.reconstruction_error(v).unwrap() / expected - 1.0).abs() < 1.0e-12,
+    )
+  }
+}
+
+///|
+test "tiny Frobenius prediction preserves the fixed-H regularized objective" {
+  for solver in [@nmf.MU, @nmf.CD] {
+    let m = @nmf.NMF::new(
+      @nmf.NMFConfig::new(
+        n_components=1,
+        solver~,
+        l1_reg=1.0e-201,
+        l2_reg=0.1,
+        tol=1.0e-12,
+      ),
+    )
+    assert_eq(m.fit(@nmf.Matrix::new(1, 1, [2.0]).unwrap()), Ok(()))
+    let h = m.h().unwrap().data[0]
+    let x = @nmf.Matrix::new(1, 1, [1.0e-200]).unwrap()
+    let w = m.transform(x).unwrap().data[0]
+    let expected = (h - 0.1) / (h * h + 0.1)
+    assert_true((w / 1.0e-200 - expected).abs() < 1.0e-6)
+  }
+}

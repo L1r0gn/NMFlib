@@ -376,6 +376,47 @@ fn NMF::transform_row(
   gram : Matrix?,
 ) -> Result[Matrix, NMFError] {
   let reg : Reg = { l1: self.config.l1_reg, l2: self.config.l2_reg, }
+  if self.config.loss is Frobenius {
+    let mut scale = 0.0
+    for value in x.data {
+      if value > scale {
+        scale = value
+      }
+    }
+    if scale > 0.0 && scale * scale < min_normal {
+      // With fixed H, substitute X=sY, W=sU and divide by s².
+      // L2 is unchanged, while the L1 coefficient becomes l1/s.
+      let normalized = x.clone()
+      for i in 0..<x.cols {
+        normalized.data[i] /= scale
+      }
+      let scaled : Reg = { l1: reg.l1 / scale, l2: reg.l2, }
+      if scaled.l1.is_inf() {
+        // The normalized L1 threshold dominates every finite cross term.
+        return Ok(zeros_buf(1, h.rows))
+      }
+      match self.solve_row(normalized, h, gram, scaled) {
+        Err(e) => return Err(e)
+        Ok(w) => {
+          for i in 0..<w.cols {
+            w.data[i] *= scale
+          }
+          return Ok(w)
+        }
+      }
+    }
+  }
+  self.solve_row(x, h, gram, reg)
+}
+
+///|
+fn NMF::solve_row(
+  self : NMF,
+  x : Matrix,
+  h : Matrix,
+  gram : Matrix?,
+  reg : Reg,
+) -> Result[Matrix, NMFError] {
   match self.config.solver {
     MU =>
       match self.config.loss {
@@ -443,7 +484,8 @@ pub fn NMF::inverse_transform(
 /// Always the norm, regardless of the training loss **and regardless of
 /// regularization**: the L1/L2 penalty is part of the optimization objective
 /// reported by `loss_value`, never of this public reconstruction metric.
-/// For unregularized Frobenius training it equals `sqrt(2 * loss_value)`;
+/// When the squared objective is representable, unregularized Frobenius
+/// training gives `sqrt(2 * loss_value)`;
 /// with `l1_reg`/`l2_reg` nonzero, `loss_value` additionally contains the
 /// penalty, so that identity no longer holds. V must have the training
 /// dimensions.
@@ -464,13 +506,11 @@ pub fn NMF::reconstruction_error(
   }
   let wh = zeros_buf(v.rows, v.cols)
   matmul_into(f.w, f.h, wh)
-  let s = sq_diff_from_wh(v, wh)
-  if s.is_nan() || s.is_inf() {
-    return Err(
-      NumericalError("reconstruction error overflowed to a non-finite value"),
-    )
+  // Reuse the private product buffer for residuals, without squaring them.
+  for i in 0..<wh.data.length() {
+    wh.data[i] = v.data[i] - wh.data[i]
   }
-  Ok(s.sqrt())
+  frobenius_norm(wh)
 }
 
 ///|

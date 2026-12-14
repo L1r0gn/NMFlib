@@ -180,3 +180,18 @@ test "wb mu: transform of all-zero rows stays finite" {
     assert_true(!x.is_nan() && !x.is_inf())
   }
 }
+
+///|
+test "MU multiply-divide protects both ends of the exponent range" {
+  for
+    (a, b, d, want) in [
+      (1.0e-200, 1.0e-180, 1.0e-150, 1.0e-230),
+      (1.0e200, 1.0e180, 1.0e150, 1.0e230),
+      (1.0e-200, 1.0e-110, 1.0e-300, 1.0e-10),
+      (1.0e-300, 1.0e200, 1.0e-150, 1.0e50),
+    ] {
+    assert_true((mu_mul_div(a, b, d) / want - 1.0).abs() < 1.0e-14)
+    assert_true((mu_mul_div(b, a, d) / want - 1.0).abs() < 1.0e-14)
+  }
+  assert_eq(mu_mul_div(0.0, 1.0, 1.0e-300), 0.0)
+}

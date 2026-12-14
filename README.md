@@ -7,7 +7,7 @@
 [![CI](https://github.com/L1r0gn/NMFlib/actions/workflows/ci.yml/badge.svg)](https://github.com/L1r0gn/NMFlib/actions/workflows/ci.yml)
 
 - GitHub：[L1r0gn/NMFlib](https://github.com/L1r0gn/NMFlib)
-- 版本：`0.1.1`
+- 版本：`0.1.2`
 - 许可证：Apache-2.0
 
 ## 核心功能
@@ -64,13 +64,13 @@ scripts/                     CI 工具链安装、fixture 生成
 
 ## 安装
 
-模块名 `L1r0gn/NMFlib`，已发布到 Mooncakes（`0.1.1`）：
+模块名 `L1r0gn/NMFlib`，Mooncakes 版本 `0.1.2`：
 
 ```bash
-moon add L1r0gn/NMFlib
+moon add L1r0gn/NMFlib@0.1.2
 ```
 
-> `0.1.1` 修复了 `0.1.0` 中「可精确分解的低幅度矩阵被重构为近零、并被当作已收敛结果返回」的缺陷；请使用 `0.1.1` 或更高版本。
+> `0.1.2` 修复了混合量级下 MU 和 CD 的重构失真、正则化预测提前停止、近似相等时 KL 散度的精度损失，以及范数和重构误差的中间平方溢出或下溢。
 
 当前也可以通过源码运行（需 `moonc >= 1.0.0-rc1`）：
 
@@ -116,7 +116,7 @@ moon run examples/quickstart
 ```text
 W: 3x2, H: 2x3
 iterations=64, converged=true
-reconstruction error = 1.8065620213588327
+reconstruction error = 1.8065620213588325
 ```
 
 以上为精简版；`examples/quickstart/main.mbt` 提供同一流程的完整示例，逐项处理 `Result` 错误而不使用 `unwrap()`。
@@ -202,7 +202,7 @@ moon run examples/topic_modeling
 
 当前测试体系包括：
 
-- 218 项自动化测试；
+- 223 项自动化测试；
 - wasm、wasm-gc、native、js 四个后端；
 - 21 个固定数值参考 Fixtures；
 - Python Reference Smoke；
@@ -234,7 +234,7 @@ GitHub Actions 自动执行代码检查（`fmt --check`、`check --deny-warn`）
 - NNDSVD/NNDSVDa 在乘法更新中可能遇到结构零锁定问题。
 - 大规模矩阵性能与长期运行稳定性尚未进行系统评估。
 - Topic Modeling 示例使用小型固定语料，主要用于展示算法流程，不代表完整 NLP 系统。
-- 低幅度输入：`‖V‖²_F` 低于 normal double 范围（约 `1e-154` 以下）时，Frobenius 求解器（训练时按整张矩阵、预测时按单行判断）返回 `NumericalError`，而不是近零的伪收敛结果；全零矩阵仍然合法。KL 目标按 `ΣV` 缩放，可支持更小的量级。
+- Frobenius 训练要求非零输入的平方范数落在正常双精度范围内，否则返回 `NumericalError`。全零矩阵仍然合法。预测时会单独缩放极小的行，并将系数还原到原始量级。范数和重构误差使用缩放平方和计算，平方损失仍受双精度表示范围限制。
 
 ## 参考文献
 

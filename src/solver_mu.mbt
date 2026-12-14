@@ -138,6 +138,30 @@ fn converged_within(
 }
 
 ///|
+/// Nonnegative a*b/den with a strictly positive denominator.
+/// Keep the usual order for normal products. On underflow divide the
+/// smaller factor first, on overflow divide the larger one first. This
+/// avoids losing a representable update to an intermediate product.
+fn mu_mul_div(a : Double, b : Double, den : Double) -> Double {
+  let product = a * b
+  if product < min_normal && den < 1.0 {
+    if a < b {
+      a / den * b
+    } else {
+      b / den * a
+    }
+  } else if product.is_inf() && den > 1.0 {
+    if a > b {
+      a / den * b
+    } else {
+      b / den * a
+    }
+  } else {
+    product / den
+  }
+}
+
+///|
 /// MU-Frobenius fit (Lee & Seung 2001), minimizing
 /// `F = ½‖V − WH‖²_F + Ω(W,H)` (Ω is zero for `no_reg`).
 ///
@@ -223,7 +247,7 @@ fn mu_frobenius_fit_from(
     for idx in 0..<h.data.length() {
       let den = wwh.data[idx] + reg.l1 + reg.l2 * h.data[idx]
       if den > 0.0 {
-        h.data[idx] = h.data[idx] * wv.data[idx] / den
+        h.data[idx] = mu_mul_div(h.data[idx], wv.data[idx], den)
       } else {
         h.data[idx] = 0.0
       }
@@ -238,7 +262,7 @@ fn mu_frobenius_fit_from(
     for idx in 0..<w.data.length() {
       let den = whht.data[idx] + reg.l1 + reg.l2 * w.data[idx]
       if den > 0.0 {
-        w.data[idx] = w.data[idx] * vht.data[idx] / den
+        w.data[idx] = mu_mul_div(w.data[idx], vht.data[idx], den)
       } else {
         w.data[idx] = 0.0
       }
@@ -307,7 +331,7 @@ fn mu_frobenius_transform(
     for idx in 0..<w.data.length() {
       let den = whht.data[idx] + reg.l1 + reg.l2 * w.data[idx]
       if den > 0.0 {
-        w.data[idx] = w.data[idx] * vht.data[idx] / den
+        w.data[idx] = mu_mul_div(w.data[idx], vht.data[idx], den)
       } else {
         w.data[idx] = 0.0
       }
@@ -421,7 +445,7 @@ fn kl_update_h_from_ratio(
             NumericalError("KL H update: invalid numerator at component \{p}"),
           )
         }
-        let next = old * num / den
+        let next = mu_mul_div(old, num, den)
         if next.is_nan() || next.is_inf() {
           return Err(
             NumericalError("KL H update: non-finite update at component \{p}"),
@@ -485,7 +509,7 @@ fn kl_update_w_from_ratio(
             NumericalError("KL W update: invalid numerator at component \{p}"),
           )
         }
-        let next = old * num / den
+        let next = mu_mul_div(old, num, den)
         if next.is_nan() || next.is_inf() {
           return Err(
             NumericalError("KL W update: non-finite update at component \{p}"),
