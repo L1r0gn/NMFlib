@@ -7,7 +7,7 @@
 [![CI](https://github.com/L1r0gn/NMFlib/actions/workflows/ci.yml/badge.svg)](https://github.com/L1r0gn/NMFlib/actions/workflows/ci.yml)
 
 - GitHub：[L1r0gn/NMFlib](https://github.com/L1r0gn/NMFlib)
-- 版本：`0.1.0`（Preview）
+- 版本：`0.1.1`
 - 许可证：Apache-2.0
 
 ## 核心功能
@@ -69,6 +69,8 @@ scripts/                     CI 工具链安装、fixture 生成
 ```bash
 moon add L1r0gn/NMFlib
 ```
+
+> `0.1.1` 修复了 `0.1.0` 中「可精确分解的低幅度矩阵被重构为近零、并被当作已收敛结果返回」的缺陷；请使用 `0.1.1` 或更高版本。
 
 当前也可以通过源码运行（需 `moonc >= 1.0.0-rc1`）：
 
@@ -232,6 +234,7 @@ GitHub Actions 自动执行代码检查（`fmt --check`、`check --deny-warn`）
 - NNDSVD/NNDSVDa 在乘法更新中可能遇到结构零锁定问题。
 - 大规模矩阵性能与长期运行稳定性尚未进行系统评估。
 - Topic Modeling 示例使用小型固定语料，主要用于展示算法流程，不代表完整 NLP 系统。
+- 低幅度输入：`‖V‖²_F` 低于 normal double 范围（约 `1e-154` 以下）时，Frobenius 求解器返回 `NumericalError`，而不是近零的伪收敛结果；全零矩阵仍然合法。KL 目标按 `ΣV` 缩放，可支持更小的量级。
 
 ## 参考文献
 
