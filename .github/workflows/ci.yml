@@ -13,12 +13,13 @@ permissions:
   contents: read
 
 env:
-  # Locally verified toolchain pin, enforced fail-closed by
-  # scripts/ci-install-moonbit.sh (the official CDN has no versioned keys).
-  # Verified 2026-11-28 on Windows: moon 0.1.20261126, moonc v1.0.0-rc1
-  # (MoonBit 1.0 release candidate) — fmt/check/test green on all four
-  # backends, both examples runnable, packaging dry-run accepted.
-  EXPECTED_MOON_VERSION: "0.1.20261126"
+  # Toolchain pin, enforced fail-closed by scripts/ci-install-moonbit.sh
+  # (the official CDN has no versioned keys).
+  # Updated 2026-12-14 to the stable the official installer resolves:
+  # moon 0.1.20261207 (previous pin 0.1.20261126, verified 2026-11-28 with
+  # moonc v1.0.0-rc1). fmt/check/test on the new toolchain are verified by
+  # this workflow run; move the pin only once every job is green.
+  EXPECTED_MOON_VERSION: "0.1.20261207"
 
 jobs:
   check:
