@@ -267,11 +267,7 @@ fn mu_frobenius_fit_from(
 /// `NMF::transform`). XHᵀ and HHᵀ are constant across iterations and
 /// precomputed once.
 ///
-/// Regularization applies to the W being optimized only. H is fixed, so its
-/// penalty `l1·ΣH + (l2/2)‖H‖²_F` is a constant of the subproblem: it does
-/// not change the W update (`W ⊘ (WHHᵀ + l1 + l2·W)`) but is included in the
-/// reported convergence objective so that the monitored quantity is the full
-/// `J_F(X, W, H)` from the shared definition.
+/// Exclude the fixed H penalty when measuring relative progress in W.
 fn mu_frobenius_transform(
   x : Matrix,
   h : Matrix,
@@ -279,6 +275,7 @@ fn mu_frobenius_transform(
   tol : Double,
   seed : UInt64,
   reg : Reg,
+  gram? : Matrix,
 ) -> Result[Matrix, NMFError] {
   let m = x.rows
   let k = h.rows
@@ -293,12 +290,14 @@ fn mu_frobenius_transform(
   }
   let vht = zeros_buf(m, k)
   matmul_a_bt_into(x, h, vht) // XHᵀ, constant
-  let hh = zeros_buf(k, k)
-  matmul_a_bt_into(h, h, hh) // HHᵀ, constant
+  let hh = match gram {
+    Some(g) => g
+    None => transform_gram(h)
+  }
   let whht = zeros_buf(m, k)
   let wh = zeros_buf(m, d)
   matmul_into(w, h, wh)
-  let mut prev = match frobenius_reg_from_wh(x, wh, w, h, reg) {
+  let mut prev = match frobenius_reg_from_wh(x, wh, w, h, reg, fixed_h=true) {
     Ok(f) => f
     Err(e) => return Err(e)
   }
@@ -317,7 +316,7 @@ fn mu_frobenius_transform(
       return Err(NumericalError("W became non-finite during transform updates"))
     }
     matmul_into(w, h, wh)
-    let f = match frobenius_reg_from_wh(x, wh, w, h, reg) {
+    let f = match frobenius_reg_from_wh(x, wh, w, h, reg, fixed_h=true) {
       Ok(x) => x
       Err(e) => return Err(e)
     }
@@ -599,9 +598,7 @@ fn mu_kl_fit_from(
 /// MU-KL transform: H is fixed from training and W is optimized for new data
 /// `X ≈ WH` with `W ← W ⊙ (R Hᵀ) ⊘ (rowsum(H) + l1 + l2·W)`, using the true
 /// regularized KL objective for convergence. No H retraining, no solver
-/// switch, and no model mutation. H's penalty is a constant of this
-/// subproblem and does not enter the W update, but is included in the
-/// monitored objective.
+/// switch, and no model mutation. The fixed H penalty is excluded.
 fn mu_kl_transform(
   x : Matrix,
   h : Matrix,
@@ -622,7 +619,7 @@ fn mu_kl_transform(
   let rht = zeros_buf(m, k)
   let rowsum = Array::make(k, 0.0)
   matmul_into(w, h, wh)
-  let mut prev = match kl_reg_from_wh(x, wh, w, h, reg) {
+  let mut prev = match kl_reg_from_wh(x, wh, w, h, reg, fixed_h=true) {
     Ok(x) => x
     Err(e) => return Err(e)
   }
@@ -637,7 +634,7 @@ fn mu_kl_transform(
       Err(e) => return Err(e)
     }
     matmul_into(w, h, wh)
-    let f = match kl_reg_from_wh(x, wh, w, h, reg) {
+    let f = match kl_reg_from_wh(x, wh, w, h, reg, fixed_h=true) {
       Ok(x) => x
       Err(e) => return Err(e)
     }

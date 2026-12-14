@@ -9,33 +9,59 @@ priv struct CdFit {
 }
 
 ///|
-/// One full cyclic sweep over H with W fixed, minimizing
-/// `F = ½‖V − W·H‖²_F + l1·ΣH + (l2/2)‖H‖²_F` one coordinate at a time.
-///
-/// `gram = WᵀW` (k×k) and `cross = WᵀV` (k×d) must be precomputed for the
-/// current W; `grad` is a k-entry scratch buffer whose contents are rebuilt
-/// for every column and maintained incrementally as coordinates change.
-/// Columns are visited left to right and coordinates top to bottom, giving a
-/// deterministic order. Each accepted step updates the cached **data**
-/// gradient with `grad[i] += gram[i,p] * delta`, so the cache stays equal to
-/// `gram·h_j − cross[:,j]` throughout the column sweep. The regularization
-/// derivative `l1 + l2·h_p` is added per coordinate from the current value
-/// (there is no cross-coordinate coupling), so the total gradient is exact.
-///
-/// Regularized coordinate subproblem: curvature `gram[p,p] + l2`, gradient
-/// `gram·h_j − cross[:,j] + l1 + l2·h_p`, exact non-negative minimizer
-/// `max(0, h_p − g / curvature)`. This is the closed-form minimizer of the
-/// regularized quadratic, not a post-hoc shrink.
-///
-/// Curvature `gram[p,p] + l2` is non-negative. When it is strictly positive
-/// the exact line minimizer is used with no epsilon floor: adding an epsilon
-/// would change the objective. When it is zero (`l2 = 0` and `W[:,p]` is
-/// numerically zero), the coordinate does not affect `WH`; the subproblem is
-/// `(g_data + l1)·h_p` on `h_p >= 0`, so a negative slope has no finite
-/// minimum (`NumericalError`) and any non-negative slope is minimized at 0
-/// (canonicalized). Non-finite gradients, steps, or factors are always
-/// reported as `NumericalError`; tiny negative values from rounding are
-/// clamped to 0.
+/// Sweep a column of H (stride d) or a row of W (stride 1).
+/// Solve each coordinate directly from the off-diagonal terms. Subtracting
+/// the full gradient step from the old coordinate can erase a tiny solution.
+/// grad[p] accumulates contributions from already updated coordinates, then
+/// the diagonal and remaining contributions to the final data gradient.
+fn cd_sweep(
+  gram : Matrix,
+  cross : Matrix,
+  factor : Matrix,
+  start : Int32,
+  stride : Int32,
+  grad : Array[Double],
+  reg : Reg,
+) -> Result[Unit, NMFError] {
+  let k = gram.rows
+  for p in 0..<k {
+    grad[p] = 0.0
+  }
+  for p in 0..<k {
+    let idx = start + p * stride
+    let diagonal = gram.data[p * k + p]
+    let curvature = diagonal + reg.l2
+    let mut other = grad[p]
+    for q in (p + 1)..<k {
+      other += gram.data[p * k + q] * factor.data[start + q * stride]
+    }
+    let rhs = cross.data[idx] - other - reg.l1
+    if curvature.is_nan() ||
+      curvature.is_inf() ||
+      curvature < 0.0 ||
+      rhs.is_nan() ||
+      rhs.is_inf() {
+      return Err(NumericalError("CD: invalid coordinate subproblem at \{p}"))
+    }
+    if curvature == 0.0 && rhs > 0.0 {
+      return Err(
+        NumericalError("CD: zero curvature with negative slope at \{p}"),
+      )
+    }
+    let next = if rhs > 0.0 { rhs / curvature } else { 0.0 }
+    if next.is_inf() || next.is_nan() {
+      return Err(NumericalError("CD: non-finite step at \{p}"))
+    }
+    factor.data[idx] = next
+    grad[p] -= cross.data[idx]
+    for q in 0..<k {
+      grad[q] += gram.data[q * k + p] * next
+    }
+  }
+  Ok(())
+}
+
+///|
 fn cd_update_h(
   gram : Matrix,
   cross : Matrix,
@@ -43,86 +69,16 @@ fn cd_update_h(
   grad : Array[Double],
   reg : Reg,
 ) -> Result[Unit, NMFError] {
-  let k = gram.rows
-  let d = h.cols
-  for j in 0..<d {
-    for p in 0..<k {
-      let mut s = 0.0
-      let row = p * k
-      for q in 0..<k {
-        s = s + gram.data[row + q] * h.data[q * d + j]
-      }
-      grad[p] = s - cross.data[p * d + j]
+  for j in 0..<h.cols {
+    match cd_sweep(gram, cross, h, j, h.cols, grad, reg) {
+      Err(e) => return Err(e)
+      Ok(_) => ()
     }
-    for p in 0..<k {
-      let curvature = gram.data[p * k + p] + reg.l2
-      if curvature.is_nan() || curvature.is_inf() || curvature < 0.0 {
-        return Err(
-          NumericalError(
-            "CD H update: invalid curvature at coordinate \{p}, column \{j}",
-          ),
-        )
-      }
-      let old = h.data[p * d + j]
-      let g = grad[p] + reg.l1 + reg.l2 * old
-      if curvature > 0.0 {
-        if g.is_nan() || g.is_inf() {
-          return Err(
-            NumericalError(
-              "CD H update: non-finite gradient at coordinate \{p}, column \{j}",
-            ),
-          )
-        }
-        let candidate = old - g / curvature
-        if candidate.is_nan() || candidate.is_inf() {
-          return Err(
-            NumericalError(
-              "CD H update: non-finite step at coordinate \{p}, column \{j}",
-            ),
-          )
-        }
-        let new = if candidate > 0.0 { candidate } else { 0.0 }
-        let delta = new - old
-        if delta != 0.0 {
-          h.data[p * d + j] = new
-          for i in 0..<k {
-            grad[i] = grad[i] + gram.data[i * k + p] * delta
-          }
-        }
-      } else {
-        // Zero curvature: W[:,p] is numerically zero and l2 = 0, so this
-        // coordinate has no effect on WH and the subproblem is linear in
-        // (g_data + l1). A negative slope is unbounded below; a non-negative
-        // slope is minimized at 0, which we canonicalize.
-        if g.is_nan() || g.is_inf() || g < 0.0 {
-          return Err(
-            NumericalError(
-              "CD H update: zero curvature with negative slope at coordinate \{p}, column \{j}",
-            ),
-          )
-        }
-        if old != 0.0 {
-          h.data[p * d + j] = 0.0
-          for i in 0..<k {
-            grad[i] = grad[i] + gram.data[i * k + p] * -old
-          }
-        }
-      }
-    }
-  }
-  if !all_finite(h.data) {
-    return Err(NumericalError("H became non-finite during CD updates"))
   }
   Ok(())
 }
 
 ///|
-/// One full cyclic sweep over W with H fixed. This is the exact mirror of
-/// `cd_update_h`: `gram = HHᵀ` (k×k), `cross = VHᵀ` (n×k), rows of W are
-/// independent, and coordinates within a row are visited left to right.
-/// Curvature is `gram[p,p] + l2` and the coordinate gradient is
-/// `gram·w_i − cross[i,:] + l1 + l2·w_p`; the same zero-curvature,
-/// non-finite, and non-negativity rules apply.
 fn cd_update_w(
   gram : Matrix,
   cross : Matrix,
@@ -130,71 +86,11 @@ fn cd_update_w(
   grad : Array[Double],
   reg : Reg,
 ) -> Result[Unit, NMFError] {
-  let n = w.rows
-  let k = gram.rows
-  for i in 0..<n {
-    for p in 0..<k {
-      let mut s = 0.0
-      let row = p * k
-      for q in 0..<k {
-        s = s + gram.data[row + q] * w.data[i * k + q]
-      }
-      grad[p] = s - cross.data[i * k + p]
+  for i in 0..<w.rows {
+    match cd_sweep(gram, cross, w, i * w.cols, 1, grad, reg) {
+      Err(e) => return Err(e)
+      Ok(_) => ()
     }
-    for p in 0..<k {
-      let curvature = gram.data[p * k + p] + reg.l2
-      if curvature.is_nan() || curvature.is_inf() || curvature < 0.0 {
-        return Err(
-          NumericalError(
-            "CD W update: invalid curvature at coordinate \{p}, row \{i}",
-          ),
-        )
-      }
-      let old = w.data[i * k + p]
-      let g = grad[p] + reg.l1 + reg.l2 * old
-      if curvature > 0.0 {
-        if g.is_nan() || g.is_inf() {
-          return Err(
-            NumericalError(
-              "CD W update: non-finite gradient at coordinate \{p}, row \{i}",
-            ),
-          )
-        }
-        let candidate = old - g / curvature
-        if candidate.is_nan() || candidate.is_inf() {
-          return Err(
-            NumericalError(
-              "CD W update: non-finite step at coordinate \{p}, row \{i}",
-            ),
-          )
-        }
-        let new = if candidate > 0.0 { candidate } else { 0.0 }
-        let delta = new - old
-        if delta != 0.0 {
-          w.data[i * k + p] = new
-          for q in 0..<k {
-            grad[q] = grad[q] + gram.data[q * k + p] * delta
-          }
-        }
-      } else {
-        if g.is_nan() || g.is_inf() || g < 0.0 {
-          return Err(
-            NumericalError(
-              "CD W update: zero curvature with negative slope at coordinate \{p}, row \{i}",
-            ),
-          )
-        }
-        if old != 0.0 {
-          w.data[i * k + p] = 0.0
-          for q in 0..<k {
-            grad[q] = grad[q] + gram.data[q * k + p] * -old
-          }
-        }
-      }
-    }
-  }
-  if !all_finite(w.data) {
-    return Err(NumericalError("W became non-finite during CD updates"))
   }
   Ok(())
 }
@@ -317,9 +213,7 @@ fn cd_frobenius_fit_from(
 /// precomputed once; each iteration performs a full cyclic W sweep with the
 /// regularized coordinate update (`curvature = HHᵀ[p,p] + l2`,
 /// `gradient = HHᵀ·w_i − XHᵀ[i,:] + l1 + l2·w_p`) followed by the same
-/// relative-objective convergence test. H's penalty is constant here, so it
-/// never changes the W step but is included in the monitored objective. The
-/// training W is never modified, and this path never falls back to MU.
+/// relative-objective convergence test on the W-dependent objective.
 fn cd_frobenius_transform(
   x : Matrix,
   h : Matrix,
@@ -327,6 +221,7 @@ fn cd_frobenius_transform(
   tol : Double,
   seed : UInt64,
   reg : Reg,
+  gram? : Matrix,
 ) -> Result[Matrix, NMFError] {
   let m = x.rows
   let k = h.rows
@@ -339,8 +234,10 @@ fn cd_frobenius_transform(
     Ok(w) => w
     Err(e) => return Err(e)
   }
-  let hh = zeros_buf(k, k)
-  matmul_a_bt_into(h, h, hh) // HHᵀ, constant
+  let hh = match gram {
+    Some(g) => g
+    None => transform_gram(h)
+  }
   let vht = zeros_buf(m, k)
   matmul_a_bt_into(x, h, vht) // XHᵀ, constant
   if !all_finite(hh.data) || !all_finite(vht.data) {
@@ -349,7 +246,7 @@ fn cd_frobenius_transform(
   let grad = Array::make(k, 0.0)
   let wh = zeros_buf(m, d)
   matmul_into(w, h, wh)
-  let mut prev = match frobenius_reg_from_wh(x, wh, w, h, reg) {
+  let mut prev = match frobenius_reg_from_wh(x, wh, w, h, reg, fixed_h=true) {
     Ok(f) => f
     Err(e) => return Err(e)
   }
@@ -360,7 +257,7 @@ fn cd_frobenius_transform(
       Err(e) => return Err(e)
     }
     matmul_into(w, h, wh)
-    let f = match frobenius_reg_from_wh(x, wh, w, h, reg) {
+    let f = match frobenius_reg_from_wh(x, wh, w, h, reg, fixed_h=true) {
       Ok(x) => x
       Err(e) => return Err(e)
     }

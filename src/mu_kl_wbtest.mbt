@@ -311,11 +311,19 @@ test "wb kl: full API contract and KL transform" {
   for idx in 0..<w_before.data.length() {
     assert_eq(w_before.data[idx], w_after.data[idx])
   }
-  let direct = klw_unwrap_matrix(
-    mu_kl_transform(x, h, 200, 1.0e-6, 42UL, no_reg),
-  )
-  for idx in 0..<w_new.data.length() {
-    assert_eq(w_new.data[idx], direct.data[idx])
+  // Compare every output row with an independent call to the same solver.
+  for i in 0..<x.rows {
+    let row = klw_mat(
+      1,
+      x.cols,
+      Array::makei(x.cols, fn(j) { x.data[i * x.cols + j] }),
+    )
+    let direct = klw_unwrap_matrix(
+      mu_kl_transform(row, h, 200, 1.0e-6, 42UL, no_reg),
+    )
+    for p in 0..<h.rows {
+      assert_eq(w_new.data[i * h.rows + p], direct.data[p])
+    }
   }
   // All-zero new data is legal and remains finite.
   let zero_x = zeros_buf(2, 3)

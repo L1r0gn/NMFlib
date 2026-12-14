@@ -483,11 +483,19 @@ test "wb cd: transform fixes H, optimizes W with CD, and never mutates W" {
     assert_eq(w_before.data[idx], w_after.data[idx])
   }
   // Public dispatch must use the CD transform, not MU.
-  let direct = cd_unwrap_matrix(
-    cd_frobenius_transform(x, h, 500, 1.0e-10, 42UL, no_reg),
-  )
-  for idx in 0..<w_new.data.length() {
-    assert_eq(w_new.data[idx], direct.data[idx])
+  // Compare every output row with an independent call to the same solver.
+  for i in 0..<x.rows {
+    let row = cd_mat(
+      1,
+      x.cols,
+      Array::makei(x.cols, fn(j) { x.data[i * x.cols + j] }),
+    )
+    let direct = cd_unwrap_matrix(
+      cd_frobenius_transform(row, h, 500, 1.0e-10, 42UL, no_reg),
+    )
+    for p in 0..<h.rows {
+      assert_eq(w_new.data[i * h.rows + p], direct.data[p])
+    }
   }
   let f = cd_objective(x, w_new, h)
   let x_norm = cd_unwrap_double(frobenius_norm(x))

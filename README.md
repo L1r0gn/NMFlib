@@ -31,7 +31,7 @@
 
 **模型 API**
 - `fit` / `fit_transform`：模型训练。
-- `transform`：固定训练得到的 H，对新数据求解 W。
+- `transform`：固定训练得到的 H，对每个新样本独立求解 W。收敛判断仅计入 W 的正则项，批次顺序不影响结果。
 - `inverse_transform`：根据 W、H 重构矩阵。
 - `reconstruction_error`：计算 Frobenius 重构误差。
 - `loss_value`：获取包含正则化项的完整优化目标。
@@ -202,7 +202,7 @@ moon run examples/topic_modeling
 
 当前测试体系包括：
 
-- 214 项自动化测试；
+- 218 项自动化测试；
 - wasm、wasm-gc、native、js 四个后端；
 - 21 个固定数值参考 Fixtures；
 - Python Reference Smoke；
@@ -234,7 +234,7 @@ GitHub Actions 自动执行代码检查（`fmt --check`、`check --deny-warn`）
 - NNDSVD/NNDSVDa 在乘法更新中可能遇到结构零锁定问题。
 - 大规模矩阵性能与长期运行稳定性尚未进行系统评估。
 - Topic Modeling 示例使用小型固定语料，主要用于展示算法流程，不代表完整 NLP 系统。
-- 低幅度输入：`‖V‖²_F` 低于 normal double 范围（约 `1e-154` 以下）时，Frobenius 求解器返回 `NumericalError`，而不是近零的伪收敛结果；全零矩阵仍然合法。KL 目标按 `ΣV` 缩放，可支持更小的量级。
+- 低幅度输入：`‖V‖²_F` 低于 normal double 范围（约 `1e-154` 以下）时，Frobenius 求解器（训练时按整张矩阵、预测时按单行判断）返回 `NumericalError`，而不是近零的伪收敛结果；全零矩阵仍然合法。KL 目标按 `ΣV` 缩放，可支持更小的量级。
 
 ## 参考文献
 

@@ -29,7 +29,12 @@ let no_reg : Reg = { l1: 0.0, l2: 0.0, }
 /// performs no extra arithmetic and cannot fail on new error paths. Negative
 /// or non-finite factor entries and non-finite intermediate sums are reported
 /// as `NumericalError`; the penalty is never silently clamped.
-fn reg_penalty(w : Matrix, h : Matrix, reg : Reg) -> Result[Double, NMFError] {
+fn reg_penalty(
+  w : Matrix,
+  h : Matrix,
+  reg : Reg,
+  fixed_h~ : Bool = false,
+) -> Result[Double, NMFError] {
   if reg.l1 == 0.0 && reg.l2 == 0.0 {
     return Ok(0.0)
   }
@@ -48,17 +53,23 @@ fn reg_penalty(w : Matrix, h : Matrix, reg : Reg) -> Result[Double, NMFError] {
       return Err(NumericalError("regularization penalty: W sum overflowed"))
     }
   }
-  for idx in 0..<h.data.length() {
-    let x = h.data[idx]
-    if x.is_nan() || x.is_inf() || x < 0.0 {
-      return Err(
-        NumericalError("regularization penalty: invalid H entry at \{idx}"),
-      )
-    }
-    l1_sum = l1_sum + x
-    l2_sum = l2_sum + x * x
-    if l1_sum.is_nan() || l1_sum.is_inf() || l2_sum.is_nan() || l2_sum.is_inf() {
-      return Err(NumericalError("regularization penalty: H sum overflowed"))
+  // In transform, the constant H penalty would dominate relative changes.
+  if !fixed_h {
+    for idx in 0..<h.data.length() {
+      let x = h.data[idx]
+      if x.is_nan() || x.is_inf() || x < 0.0 {
+        return Err(
+          NumericalError("regularization penalty: invalid H entry at \{idx}"),
+        )
+      }
+      l1_sum = l1_sum + x
+      l2_sum = l2_sum + x * x
+      if l1_sum.is_nan() ||
+        l1_sum.is_inf() ||
+        l2_sum.is_nan() ||
+        l2_sum.is_inf() {
+        return Err(NumericalError("regularization penalty: H sum overflowed"))
+      }
     }
   }
   let penalty = reg.l1 * l1_sum + 0.5 * reg.l2 * l2_sum
@@ -83,9 +94,10 @@ fn frobenius_reg_from_wh(
   w : Matrix,
   h : Matrix,
   reg : Reg,
+  fixed_h~ : Bool = false,
 ) -> Result[Double, NMFError] {
   let mut f = 0.5 * sq_diff_from_wh(v, wh)
-  match reg_penalty(w, h, reg) {
+  match reg_penalty(w, h, reg, fixed_h~) {
     Ok(p) => f = f + p
     Err(e) => return Err(e)
   }
@@ -110,12 +122,13 @@ fn kl_reg_from_wh(
   w : Matrix,
   h : Matrix,
   reg : Reg,
+  fixed_h~ : Bool = false,
 ) -> Result[Double, NMFError] {
   let base = match kl_divergence(v, wh) {
     Ok(x) => x
     Err(e) => return Err(e)
   }
-  let penalty = match reg_penalty(w, h, reg) {
+  let penalty = match reg_penalty(w, h, reg, fixed_h~) {
     Ok(p) => p
     Err(e) => return Err(e)
   }
@@ -174,11 +187,33 @@ pub fn frobenius_objective(
 }
 
 ///|
+/// For close positive arguments, evaluate x * (r - ln(1+r)) via
+/// r²/2 - r³/3 + ... . At |r| <= 1/8 the tail decreases geometrically.
+/// For distant arguments use separate logs to avoid ratio overflow.
+fn kl_positive_term(x : Double, y : Double) -> Double {
+  let diff = y - x
+  if diff.abs() > 0.125 * x {
+    return x * (@math.ln(x) - @math.ln(y)) + diff
+  }
+  let r = diff / x
+  let mut power = r * r
+  let mut sum = power * 0.5
+  for n in 3..<=22 {
+    power *= -r
+    let next = sum + power / n.to_double()
+    if next == sum {
+      break
+    }
+    sum = next
+  }
+  x * sum
+}
+
+///|
 /// Generalized KL divergence
 /// `D(V‖WH) = Σ [ V log(V/WH) − V + WH ]`.
 ///
-/// Uses the log-difference form `V(log V − log WH) − V + WH` rather than
-/// `V/WH` to avoid ratio overflow/underflow. Zero conventions:
+/// Uses a local series near equality and log differences elsewhere. Zero conventions:
 ///
 /// - `V=0, WH=0`: term 0 (the `0·log 0` limit, no division);
 /// - `V=0, WH>0`: term `WH` (the log term is 0 by limit);
@@ -221,13 +256,7 @@ pub fn kl_divergence(v : Matrix, wh : Matrix) -> Result[Double, NMFError] {
         NumericalError("kl_divergence is infinite: V>0 and WH=0 at (\{i},\{j})"),
       )
     } else {
-      let value = x * (@math.ln(x) - @math.ln(y)) - x + y
-      if value.is_nan() || value.is_inf() {
-        return Err(
-          NumericalError("kl_divergence: non-finite term at (\{i},\{j})"),
-        )
-      }
-      value
+      kl_positive_term(x, y)
     }
     if term.is_nan() || term.is_inf() {
       return Err(

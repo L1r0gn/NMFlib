@@ -334,6 +334,47 @@ pub fn NMF::transform(self : NMF, x : Matrix) -> Result[Matrix, NMFError] {
       }
     }
   }
+  // Each sample has an independent objective. A shared seed and a local
+  // scale and stopping test make results independent of batch order/size.
+  let h = f.h
+  let gram = match self.config.loss {
+    Frobenius => Some(transform_gram(h))
+    KLDivergence => None
+  }
+  if x.rows == 1 {
+    return self.transform_row(x, h, gram)
+  }
+  let result = zeros_buf(x.rows, h.rows)
+  let row = zeros_buf(1, x.cols)
+  for i in 0..<x.rows {
+    for j in 0..<x.cols {
+      row.data[j] = x.data[i * x.cols + j]
+    }
+    match self.transform_row(row, h, gram) {
+      Err(e) => return Err(e)
+      Ok(w) =>
+        for p in 0..<h.rows {
+          result.data[i * h.rows + p] = w.data[p]
+        }
+    }
+  }
+  Ok(result)
+}
+
+///|
+fn transform_gram(h : Matrix) -> Matrix {
+  let gram = zeros_buf(h.rows, h.rows)
+  matmul_a_bt_into(h, h, gram)
+  gram
+}
+
+///|
+fn NMF::transform_row(
+  self : NMF,
+  x : Matrix,
+  h : Matrix,
+  gram : Matrix?,
+) -> Result[Matrix, NMFError] {
   let reg : Reg = { l1: self.config.l1_reg, l2: self.config.l2_reg, }
   match self.config.solver {
     MU =>
@@ -341,16 +382,17 @@ pub fn NMF::transform(self : NMF, x : Matrix) -> Result[Matrix, NMFError] {
         Frobenius =>
           mu_frobenius_transform(
             x,
-            f.h,
+            h,
             self.config.max_iter,
             self.config.tol,
             self.config.seed,
             reg,
+            gram?,
           )
         KLDivergence =>
           mu_kl_transform(
             x,
-            f.h,
+            h,
             self.config.max_iter,
             self.config.tol,
             self.config.seed,
@@ -362,11 +404,12 @@ pub fn NMF::transform(self : NMF, x : Matrix) -> Result[Matrix, NMFError] {
         Frobenius =>
           cd_frobenius_transform(
             x,
-            f.h,
+            h,
             self.config.max_iter,
             self.config.tol,
             self.config.seed,
             reg,
+            gram?,
           )
         KLDivergence =>
           Err(InvalidConfig("unsupported combination: CD solver with KL loss"))
