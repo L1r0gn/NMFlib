@@ -168,6 +168,30 @@ test "api: transform validates shape and non-negativity" {
 }
 
 ///|
+test "api: KL transform rejects positive input in a zero column of H and preserves H" {
+  let model = @nmf.NMF::new(
+    @nmf.NMFConfig::new(
+      n_components=1,
+      solver=@nmf.Solver::MU,
+      loss=@nmf.Loss::KLDivergence,
+      init=@nmf.Init::Random,
+      seed=42UL,
+    ),
+  )
+  assert_eq(model.fit(mat(2, 2, [1.0, 0.0, 2.0, 0.0])), Ok(()))
+  let good = mat(1, 2, [3.0, 0.0])
+  assert_true(model.transform(good) is Ok(_))
+  let before = unwrap_matrix(model.h())
+  assert_eq(before.get(0, 1), Ok(0.0))
+  let bad = mat(1, 2, [3.0, 1.0])
+  assert_true(model.transform(bad) is Err(@nmf.NumericalError(_)))
+  let after = unwrap_matrix(model.h())
+  assert_eq(after.get(0, 0), before.get(0, 0))
+  assert_eq(after.get(0, 1), before.get(0, 1))
+  assert_true(model.transform(good) is Ok(_))
+}
+
+///|
 test "api: inverse_transform reconstructs m x d from m x k" {
   let model = fitted_model()
   let w = unwrap_matrix(model.w())

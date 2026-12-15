@@ -312,6 +312,12 @@ pub fn NMF::fit_transform(self : NMF, v : Matrix) -> Result[Matrix, NMFError] {
 /// Regularization applies only to the W being solved for; the learned H is
 /// never modified. X must be non-negative and have the same column count as
 /// the training data.
+///
+/// With KL divergence, if an entire column of H is zero, every W reconstructs
+/// that feature as zero. A positive entry in the corresponding column of X
+/// makes the strict KL loss infinite, so `transform` returns `NumericalError`.
+/// In topic modeling, build the vocabulary from the training corpus alone.
+/// At inference time, count out-of-vocabulary tokens but omit them from X.
 pub fn NMF::transform(self : NMF, x : Matrix) -> Result[Matrix, NMFError] {
   let f = match self.fitted {
     Some(f) => f

@@ -231,6 +231,7 @@ GitHub Actions 自动执行代码检查（`fmt --check`、`check --deny-warn`）
 
 - CD 求解器目前仅支持 Frobenius 损失。
 - KL 模式下，若初始因子导致正输入位置出现零重构值，可能返回 `NumericalError`。
+- KL 推理时，若训练得到的 `H` 某列全为零，而新样本在该列取正值，`transform` 会返回 `NumericalError`。词表外词的处理建议见 [`NMF::transform` 的 API 注释](src/nmf.mbt)。
 - NNDSVD/NNDSVDa 在乘法更新中可能遇到结构零锁定问题。
 - 大规模矩阵性能与长期运行稳定性尚未进行系统评估。
 - Topic Modeling 示例使用小型固定语料，主要用于展示算法流程，不代表完整 NLP 系统。
