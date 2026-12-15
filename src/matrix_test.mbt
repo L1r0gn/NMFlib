@@ -244,3 +244,31 @@ test "matrix: frobenius norm overflow is an error, not Infinity" {
   let big = mat(1, 2, [1.5e308, 1.5e308])
   assert_true(@nmf.frobenius_norm(big) is Err(@nmf.NumericalError(_)))
 }
+
+///|
+test "matrix: new does not share caller storage" {
+  let data = [1.0, 2.0]
+  let matrix = mat(1, 2, data)
+  data[0] = 9.0
+  assert_eq(matrix.get(0, 0), Ok(1.0))
+  matrix.set(0, 1, 8.0).unwrap()
+  assert_eq(data[1], 2.0)
+}
+
+///|
+test "matrix: public products reject non-finite results" {
+  let large = mat(1, 1, [1.0e200])
+  assert_true(@nmf.matmul(large, large) is Err(@nmf.NumericalError(_)))
+  assert_true(@nmf.matmul_at_b(large, large) is Err(@nmf.NumericalError(_)))
+  assert_true(@nmf.matmul_a_bt(large, large) is Err(@nmf.NumericalError(_)))
+}
+
+///|
+test "matrix: public products validate output shape before allocation" {
+  // Inputs have no stored entries; each output shape exceeds Int32 capacity.
+  let tall = unwrap_matrix(@nmf.Matrix::zeros(46341, 0))
+  let wide = unwrap_matrix(@nmf.Matrix::zeros(0, 46341))
+  assert_true(@nmf.matmul(tall, wide) is Err(@nmf.InvalidMatrixShape(_)))
+  assert_true(@nmf.matmul_at_b(wide, wide) is Err(@nmf.InvalidMatrixShape(_)))
+  assert_true(@nmf.matmul_a_bt(tall, tall) is Err(@nmf.InvalidMatrixShape(_)))
+}

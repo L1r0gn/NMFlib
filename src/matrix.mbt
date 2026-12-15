@@ -28,7 +28,7 @@ fn validate_shape(rows : Int32, cols : Int32) -> Result[Unit, NMFError] {
 
 ///|
 /// Creates a matrix from row-major data, validating shape, length, and
-/// finiteness of every entry.
+/// finiteness of every entry. The matrix owns a copy of the input data.
 pub fn Matrix::new(
   rows : Int32,
   cols : Int32,
@@ -46,8 +46,9 @@ pub fn Matrix::new(
       ),
     )
   }
+  let owned = data.copy()
   for idx in 0..<size {
-    let x = data[idx]
+    let x = owned[idx]
     if x.is_nan() {
       return Err(NumericalError("NaN entry at flat index \{idx}"))
     }
@@ -55,7 +56,7 @@ pub fn Matrix::new(
       return Err(NumericalError("infinite entry at flat index \{idx}"))
     }
   }
-  Ok({ data, rows, cols, })
+  Ok({ data: owned, rows, cols, })
 }
 
 ///|
@@ -217,7 +218,19 @@ fn matmul_a_bt_into(a : Matrix, b : Matrix, out : Matrix) -> Unit {
 }
 
 ///|
-/// Checked `A · B`; inner dimensions must match.
+fn checked_product(
+  out : Matrix,
+  operation : String,
+) -> Result[Matrix, NMFError] {
+  if !all_finite(out.data) {
+    return Err(NumericalError("\{operation}: non-finite product entry"))
+  }
+  Ok(out)
+}
+
+///|
+/// Checked `A · B`; inner dimensions must match. Rejects oversized or
+/// non-finite products.
 pub fn matmul(a : Matrix, b : Matrix) -> Result[Matrix, NMFError] {
   if a.cols != b.rows {
     return Err(
@@ -226,17 +239,17 @@ pub fn matmul(a : Matrix, b : Matrix) -> Result[Matrix, NMFError] {
       ),
     )
   }
-  let out = {
-    data: Array::make(a.rows * b.cols, 0.0),
-    rows: a.rows,
-    cols: b.cols,
+  let out = match Matrix::zeros(a.rows, b.cols) {
+    Err(e) => return Err(e)
+    Ok(out) => out
   }
   matmul_into(a, b, out)
-  Ok(out)
+  checked_product(out, "matmul")
 }
 
 ///|
-/// Checked `Aᵀ · B`; the row counts of `a` and `b` must match.
+/// Checked `Aᵀ · B`; row counts must match. Rejects oversized or non-finite
+/// products.
 pub fn matmul_at_b(a : Matrix, b : Matrix) -> Result[Matrix, NMFError] {
   if a.rows != b.rows {
     return Err(
@@ -245,17 +258,17 @@ pub fn matmul_at_b(a : Matrix, b : Matrix) -> Result[Matrix, NMFError] {
       ),
     )
   }
-  let out = {
-    data: Array::make(a.cols * b.cols, 0.0),
-    rows: a.cols,
-    cols: b.cols,
+  let out = match Matrix::zeros(a.cols, b.cols) {
+    Err(e) => return Err(e)
+    Ok(out) => out
   }
   matmul_at_b_into(a, b, out)
-  Ok(out)
+  checked_product(out, "matmul_at_b")
 }
 
 ///|
-/// Checked `A · Bᵀ`; the column counts of `a` and `b` must match.
+/// Checked `A · Bᵀ`; column counts must match. Rejects oversized or non-finite
+/// products.
 pub fn matmul_a_bt(a : Matrix, b : Matrix) -> Result[Matrix, NMFError] {
   if a.cols != b.cols {
     return Err(
@@ -264,13 +277,12 @@ pub fn matmul_a_bt(a : Matrix, b : Matrix) -> Result[Matrix, NMFError] {
       ),
     )
   }
-  let out = {
-    data: Array::make(a.rows * b.rows, 0.0),
-    rows: a.rows,
-    cols: b.rows,
+  let out = match Matrix::zeros(a.rows, b.rows) {
+    Err(e) => return Err(e)
+    Ok(out) => out
   }
   matmul_a_bt_into(a, b, out)
-  Ok(out)
+  checked_product(out, "matmul_a_bt")
 }
 
 ///|
