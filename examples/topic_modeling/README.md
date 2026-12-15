@@ -1,8 +1,35 @@
-# NMFlib Topic Modeling MVP
+# 用 NMFlib 从短文本提取主题
 
-用 NMFlib 完成一次完整的文档主题建模：原始文本 → 词频矩阵 → NMF 分解 →
-主题关键词 / 稀疏度 / 文档主题激活 → 新文档 `transform` 推理。
-纯 MoonBit 实现，只依赖 core 与 NMFlib 现有公开 API，零生产代码改动。
+在仓库根目录运行 `moon run examples/topic_modeling`。同一个程序依次处理 Wikidata 和合成语料，两次独立建词表、训练和推理。两份输入都内置在源码中。
+
+## Wikidata 英文描述
+
+[固定语料](wikidata.mbt)取自 Wikidata 的英文短描述（`descriptions.en.value`），按 [CC0](https://www.wikidata.org/wiki/Wikidata:Licensing) 使用。每行注释给出条目和修订号，可按 `https://www.wikidata.org/wiki/Special:PermanentLink/<修订号>` 查阅，例如[土星的源版本](https://www.wikidata.org/wiki/Special:PermanentLink/2582092905)。
+
+- 训练集包含 4 个行星、4 种编程语言、4 座首都的描述。Python 和 C++ 原描述相同，各保留一次。类别只用于打印对照。
+- 固定预处理为转小写、删除逗号和分号、按空白分词，并去掉 `a and from in of the to with`。保留连字符和重复词。仅从训练集构建 42 词的词表。
+- 单独留出土星（Q193）。推理时忽略词表外的 `sixth ring ice particles`，其余 6 个词次用于求解新文档的 W。
+
+沿用下文合成示例的 MU、广义 KL、rank 3 和正则化设置。在种子 0–7 和 42 的试跑中，按训练目标最小值选取 5。该配置在 22 次迭代后收敛，以下为输出节选。
+
+```text
+Topic 0: planet, sun, solar
+Topic 1: programming, language, general-purpose
+Topic 2: capital, city, largest
+
+Input: sixth planet solar system ring system mainly composed ice particles
+New document 0: 6 known tokens, 4 OOV tokens (ignored)
+New document 0 -> Topic 0
+    Topic 0: 1 (normalized activation)
+    Topic 1: 0 (normalized activation)
+    Topic 2: 0 (normalized activation)
+```
+
+土星的最高激活对应行星主题。训练集中的水星却在 Topic 1 上激活最高，该主题的关键词中也混入了 `smallest` 等词。小样本上的归一化激活不能解释为分类置信度。
+
+## 合成语料演示
+
+以下参数扫描和结果仅针对 [15 篇合成训练文档和 3 篇新文档](corpus.mbt)。
 
 ## 这个示例解决什么问题
 
@@ -50,13 +77,13 @@ V ≈ W · H
 
 词频是非负计数数据，广义 KL 散度 `D(V‖WH) = Σ[V·log(V/WH) − V + WH]` 是适合
 计数数据的目标函数之一（对低频词的相对误差更敏感，不像 Frobenius 那样被大计数主导）。
-MU-KL 组合已在 T16 中与 scikit-learn 做过独立参考验证。
+MU-KL 组合已在[数值对照实验](../../validation/sklearn_reference/results/analysis.md)中与 scikit-learn 做过独立参考验证。
 
 ## 为什么 Random 初始化
 
 T16 验证发现：MU + NNDSVD 在含结构零的矩阵上可能把初始零元素"零锁定"，
 导致 `V>0 ∧ WH=0` 的 NumericalError。词频矩阵天然充满结构零（每篇文档只用到
-少数词），因此本示例优先使用 Random 初始化（固定 seed=42，逐位可复现），
+少数词），因此本示例优先使用 Random 初始化（固定 seed=42，便于复现），
 不把已知风险带进基础应用示例。
 
 ## 模型配置与 L1 参数选择
@@ -94,22 +121,10 @@ L1 正则 `λ1·(ΣW + ΣH)` 以梯度形式进入 MU 更新，推动因子收�
 L1 在此主要表现为权重收缩而非稀疏度大幅上升——本示例的目的不是证明 L1 越强越好，
 而是展示如何合理使用正则化。
 
-## 如何运行
-
-在仓库根目录：
-
-```sh
-moon run examples/topic_modeling
-```
-
-程序依次打印 7 个环节的报告，每个环节带运行时自检（维度、非负、有限、无全零
-行列、sparsity 范围、transform 前后 H 不变等）；任何检查失败立即 `abort` 报错，
-不会继续打印伪造结果。
-
-## 实际运行结果（seed=42，工具链 0.1.20261028 与 0.1.20261117 输出逐字一致）
+## 合成语料运行结果（seed 42，moon 0.1.20261126）
 
 训练：12 次迭代收敛；完整目标 `loss_value = 21.775682048872746`（含正则项）；
-重构误差 `‖V−WH‖_F = 4.951720277412234`（Frobenius 范数，不含正则项，两者不可混淆）。
+重构误差 `‖V−WH‖_F = 4.951720277412237`（Frobenius 范数，不含正则项，两者不可混淆）。
 
 发现的三个主题（Top-6 关键词，权重来自真实的 H）：
 
@@ -173,7 +188,7 @@ New document 2 (偏烹饪) -> Topic 1，激活 1.0
 
 示例在 transform 前后对 H 做逐元素快照对比，确认训练 H 未被修改；并检查返回的
 W_new 维度为 3×3（新文档数 × rank）、非负且有限。新文档选词均落在训练主题词汇的
-表示范围内，避免 T11 文档化的 KL transform NumericalError（`V>0 ∧ WH=0`）；
+表示范围内，避免 KL transform NumericalError（`V>0 ∧ WH=0`）；
 不通过加 epsilon 或改 H 绕过数值错误。
 
 ## 限制

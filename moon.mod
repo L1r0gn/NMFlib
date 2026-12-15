@@ -1,6 +1,6 @@
 name = "L1r0gn/NMFlib"
 
-version = "0.1.2"
+version = "0.1.3"
 
 readme = "README.md"
 
@@ -12,4 +12,4 @@ keywords = [ "nmf", "matrix-factorization", "numerical", "machine-learning" ]
 
 preferred_target = "wasm"
 
-description = "Non-negative matrix factorization in pure MoonBit: MU/CD solvers, Frobenius/KL losses, Random/NNDSVD/NNDSVDa initialization, L1/L2 regularization, Hoyer sparsity"
+description = "Pure MoonBit non-negative matrix factorization for feature extraction, topic modeling and inference on new samples."

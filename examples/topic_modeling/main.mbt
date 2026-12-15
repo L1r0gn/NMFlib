@@ -11,17 +11,13 @@
 let rank : Int32 = 3
 
 ///|
-let seed : UInt64 = 42UL
-
-///|
 let max_iter : Int32 = 500
 
 ///|
 let tol : Double = 1.0e-4
 
 ///|
-// Selected by the parameter study documented in README.md (smallest non-zero
-// L1 that yields meaningful sparsity without topic collapse).
+// Reuse the original synthetic example's configuration for both runs.
 let l1_reg : Double = 0.001
 
 ///|
@@ -267,17 +263,34 @@ fn print_activations(row : Array[Double]) -> Unit {
 
 ///|
 fn main {
+  run_demo("Wikidata (CC0)", descriptions, categories, held_out, 5UL)
+  run_demo("Synthetic", training_docs, expected_labels, new_docs, 42UL)
+  println("Topic Modeling Completed (all self-checks passed)")
+}
+
+///|
+fn run_demo(
+  name : String,
+  docs : Array[String],
+  labels : Array[String],
+  unseen : Array[String],
+  seed : UInt64,
+) -> Unit {
   println("========================================")
-  println("NMFlib Topic Modeling MVP")
+  println("NMFlib Topic Modeling — \{name}")
   println("========================================")
   // [1] Dataset: vocabulary and document-term matrix V (docs x words).
   println("")
   println("[1] Dataset")
-  let vocab = build_vocabulary(training_docs)
-  require(training_docs.length() > 0, "empty corpus")
+  require(docs.length() == labels.length(), "label count mismatch")
+  for doc in unseen {
+    require(!docs.contains(doc), "inference document found in training set")
+  }
+  let vocab = build_vocabulary(docs)
+  require(docs.length() > 0, "empty corpus")
   require(vocab.length() > 0, "empty vocabulary")
-  let (v, _, _) = doc_term_matrix(training_docs, vocab)
-  let m = training_docs.length()
+  let (v, _, _) = doc_term_matrix(docs, vocab)
+  let m = docs.length()
   let n = vocab.length()
   check_shape("V", v, m, n)
   check_nonneg_finite("V", v)
@@ -359,10 +372,10 @@ fn main {
     )
     println("")
     println("==============================")
-    println("Topic \{t}")
+    println("Topic \{t}: \{keywords[0].0}, \{keywords[1].0}, \{keywords[2].0}")
     println("==============================")
     for (word, weight) in keywords {
-      println("\{pad(word, 14)}\{fmt4(weight)}")
+      println("\{pad(word, 18)}\{fmt4(weight)}")
     }
   }
   // [5] Hoyer sparsity per topic: extract each H row, call the public API.
@@ -383,19 +396,18 @@ fn main {
   for i in 0..<m {
     let row = matrix_row(w, i)
     let dominant = argmax(row)
-    println(
-      "Document \{i} [expected: \{expected_labels[i]}] -> Topic \{dominant}",
-    )
+    println("Document \{i} [expected: \{labels[i]}] -> Topic \{dominant}")
     print_activations(row)
   }
   // [7] New-document inference with the trained model (no retraining).
   println("")
   println("[7] New Document Inference (transform)")
-  let (v_new, oov, known) = doc_term_matrix(new_docs, vocab)
-  check_shape("V_new", v_new, new_docs.length(), n)
+  let (v_new, oov, known) = doc_term_matrix(unseen, vocab)
+  check_shape("V_new", v_new, unseen.length(), n)
   check_nonneg_finite("V_new", v_new)
   let valid_rows : Array[Int32] = []
-  for i in 0..<new_docs.length() {
+  for i in 0..<unseen.length() {
+    println("Input: \{unseen[i]}")
     println(
       "New document \{i}: \{known[i]} known tokens, \{oov[i]} OOV tokens (ignored)",
     )
@@ -437,7 +449,4 @@ fn main {
     }
   }
   println("")
-  println("========================================")
-  println("Topic Modeling Completed (all self-checks passed)")
-  println("========================================")
 }

@@ -1,14 +1,51 @@
 # NMFlib
 
-**NMFlib** 是一个基于 MoonBit 实现的非负矩阵分解（Non-negative Matrix Factorization，NMF）数值计算库。
+NMFlib 用纯 MoonBit 将非负矩阵分解为可解释的成分，能从文档中提取主题，并推断新文档的主题激活。
 
-通过将非负矩阵分解为两个低秩非负矩阵为数据降维、潜在特征提取和数据分析提供基础算法支持。
+```text
+Topic 0: planet, sun, solar
+Topic 1: programming, language, general-purpose
 
-[![CI](https://github.com/L1r0gn/NMFlib/actions/workflows/ci.yml/badge.svg)](https://github.com/L1r0gn/NMFlib/actions/workflows/ci.yml)
+Input: sixth planet solar system ring system mainly composed ice particles
+New document 0: 6 known tokens, 4 OOV tokens (ignored)
+New document 0 -> Topic 0
+```
 
-- GitHub：[L1r0gn/NMFlib](https://github.com/L1r0gn/NMFlib)
-- 版本：`0.1.2`
-- 许可证：Apache-2.0
+[安装使用](#安装使用) · [复现 Demo](#复现-demo) · [看数值验证](#数值验证与测试)
+
+以上摘自 `examples/topic_modeling` 的实际输出。模型从 12 条 Wikidata 英文描述中提取了 3 个主题，这里展示其中两个。土星的描述未参与建词表或训练，推理时激活最高的是行星主题。
+
+[Mooncakes](https://mooncakes.io/docs/L1r0gn/NMFlib) · [更新记录](CHANGELOG.md) · [Apache-2.0](LICENSE) · [CI](https://github.com/L1r0gn/NMFlib/actions/workflows/ci.yml)
+
+## 安装使用
+
+在调用方的模块根目录运行以下命令（需 Mooncakes 已收录 `0.1.3`）：
+
+```bash
+moon add L1r0gn/NMFlib@0.1.3
+```
+
+在调用方的 `moon.pkg` 中导入库包。若已有 `import` 块，只需加入带 `@nmf` 的那一行。
+
+```moonbit
+import {
+  "L1r0gn/NMFlib/src" @nmf,
+}
+```
+
+现在可用 `@nmf.Matrix::new` 构造矩阵，见[快速开始](#快速开始)。
+
+## 复现 Demo
+
+在本仓库根目录运行：
+
+```bash
+moon run examples/topic_modeling
+```
+
+程序先运行 [Wikidata 短文本示例](examples/topic_modeling/wikidata.mbt)（CC0，seed 5），再运行合成语料示例（seed 42）。两份语料都随包提供，无需联网。程序会检查留出文档与训练文本没有重复，并确认 `transform` 没有修改训练得到的 H。
+
+[查看语料来源、参数和完整解读](examples/topic_modeling/README.md)
 
 ## 核心功能
 
@@ -60,24 +97,6 @@ examples/quickstart/         最小可运行示例
 examples/topic_modeling/     主题建模应用示例
 validation/sklearn_reference/  scikit-learn 独立数值参考验证（可选工具）
 scripts/                     CI 工具链安装、fixture 生成
-```
-
-## 安装
-
-模块名 `L1r0gn/NMFlib`，Mooncakes 版本 `0.1.2`：
-
-```bash
-moon add L1r0gn/NMFlib@0.1.2
-```
-
-> `0.1.2` 修复了混合量级下 MU 和 CD 的重构失真、正则化预测提前停止、近似相等时 KL 散度的精度损失，以及范数和重构误差的中间平方溢出或下溢。
-
-当前也可以通过源码运行（需 `moonc >= 1.0.0-rc1`）：
-
-```bash
-git clone https://github.com/L1r0gn/NMFlib.git
-cd NMFlib
-moon run examples/quickstart
 ```
 
 ## 快速开始
@@ -170,39 +189,20 @@ $$
 
 取值范围为 `[0, 1]`，数值越大表示向量越稀疏。该接口接受单个非负向量，不直接计算矩阵级平均稀疏度。
 
-在 NMF 中：
-- W 的列表示基向量；
-- H 的行表示成分的样本激活。
+对于样本 × 特征矩阵 V ≈ W · H：
 
-可分别提取这些向量，再调用 `sparsity` 进行分析。
-
-## 应用示例：Topic Modeling
-
-项目提供完整的主题建模 MVP：
-
-```bash
-moon run examples/topic_modeling
-```
-
-示例使用固定文档语料构造文档—词语矩阵，通过 MU + 广义 KL + L1 完成主题分解，展示：
-
-- 主题 Top-K 关键词提取；
-- 文档主题激活分析；
-- Hoyer 稀疏度计算；
-- 新文档 `transform` 推理；
-- OOV 词统计与处理。
-
-详见 [examples/topic_modeling/README.md](examples/topic_modeling/README.md)。
+- H 的每一行是一个成分在各特征上的权重。对它计算稀疏度，可以看一个主题的权重是否集中在少数词上。
+- W 的每一行是一个样本在各成分上的激活。对它计算稀疏度，可以看一篇文档是否主要由少数主题构成。
 
 ## 数值验证与测试
 
-项目使用 scikit-learn 作为独立参考实现，对三种有效求解组合进行数值对照，并通过独立目标函数验证结果。
+[scikit-learn 对照分析](validation/sklearn_reference/results/analysis.md)和[逐组结果](validation/sklearn_reference/results/summary.csv)记录了 MU/Frobenius、MU/KL 和 CD/Frobenius 的历史实验。[实验说明](validation/sklearn_reference/README.md)给出了配置和复现步骤。
 
-参考验证工具位于 [validation/sklearn_reference](validation/sklearn_reference)。
+回归用例覆盖[混合量级计算与逐样本推理](src/numerical_regression_test.mbt)、[矩阵复制与乘法溢出](src/matrix_test.mbt)及[固定数值样例](src/fixtures_test.mbt)。
 
 当前测试体系包括：
 
-- 223 项自动化测试；
+- 226 项自动化测试；
 - wasm、wasm-gc、native、js 四个后端；
 - 21 个固定数值参考 Fixtures；
 - Python Reference Smoke；
@@ -219,7 +219,7 @@ moon build --target wasm-gc
 moon build --target js
 moon build --target native
 
-moon test
+moon test --target wasm
 moon test --target wasm-gc
 moon test --target native
 moon test --target js
