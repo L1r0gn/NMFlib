@@ -163,7 +163,7 @@ def generate_moonbit_cases(cases, datasets, path: Path):
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def run_moonbit(cases, datasets):
+def run_moonbit(cases, datasets, *, smoke=False):
     generate_moonbit_cases(cases, datasets, RUNNER / "cases_gen.mbt")
     t0 = time.perf_counter()
     proc = subprocess.run(
@@ -192,7 +192,8 @@ def run_moonbit(cases, datasets):
             )
             results[cid] = dict(
                 status="ok", n_iter=int(f[2]), converged=f[3] == "true",
-                loss_value=float(f[4]), recon=float(f[5]), w=w, h=h,
+                loss_value=float(f[4]), w=w, h=h,
+                recon=None if smoke and not f[5].strip() else float(f[5]),
             )
         else:
             results[cid] = dict(status="error", error=parts[2])
@@ -255,7 +256,10 @@ def check_smoke(rows):
         label = f"{r['impl']} {r['run_id']}"
         if r["status"] != "ok" or r["objective_status"] != "ok":
             sys.exit(f"FATAL: smoke failed for {label}")
-        for field in ("full_objective", "crosscheck_rel_diff", "crosscheck_abs_diff"):
+        fields = ("full_objective", "crosscheck_rel_diff", "crosscheck_abs_diff")
+        if r["impl"] == "nmflib":
+            fields += ("reported_reconstruction_err",)
+        for field in fields:
             value = r.get(field)
             if value in ("", None) or not math.isfinite(value):
                 sys.exit(f"FATAL: smoke {label} has invalid {field}={value!r}")
@@ -275,7 +279,7 @@ def main():
     print(f"cases per implementation: {len(cases)} "
           f"({'smoke' if args.smoke else 'full grid'})", flush=True)
 
-    mb_results, mb_wall = run_moonbit(cases, datasets)
+    mb_results, mb_wall = run_moonbit(cases, datasets, smoke=args.smoke)
     print(f"MoonBit runner finished in {mb_wall:.2f}s", flush=True)
 
     rows = []
@@ -291,7 +295,7 @@ def main():
                        hit_max_iter=r["n_iter"] >= MAX_ITER,
                        fit_seconds="",  # no per-fit timing via public API
                        reported_loss_value=r["loss_value"],
-                       reported_reconstruction_err=r["recon"])
+                       reported_reconstruction_err=r.get("recon") if args.smoke else r["recon"])
             met = independent_metrics(
                 v, r["w"], r["h"], c["loss"], c["l1_reg"], c["l2_reg"])
             row.update(met)

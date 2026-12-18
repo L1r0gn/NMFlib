@@ -33,6 +33,10 @@ jobs:
         run: moon fmt --check
       - name: Check (deny warnings)
         run: moon check --deny-warn
+      - name: Verify public interface snapshot
+        run: |
+          moon info
+          git diff --exit-code -- src/pkg.generated.mbti
       # Build the library and both examples on the default target (wasm).
       - name: Build
         run: moon build

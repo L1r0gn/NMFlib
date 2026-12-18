@@ -183,6 +183,7 @@ class TestSmoke(unittest.TestCase):
         self.rows = [
             dict(run_id=case_id("A1", solver, loss, "none", "Random", 42),
                  impl=impl, status="ok", objective_status="ok",
+                 reconstruction_error=1.0, reported_reconstruction_err=1.0,
                  full_objective=1.0, crosscheck_rel_diff=0.0, crosscheck_abs_diff=0.0)
             for solver, loss in COMBOS for impl in ("nmflib", "sklearn")
         ]
@@ -195,11 +196,60 @@ class TestSmoke(unittest.TestCase):
             check_smoke(self.rows[:-1] + [self.rows[0]])
 
     def test_invalid_metrics(self):
-        for field in ("full_objective", "crosscheck_rel_diff", "crosscheck_abs_diff"):
+        for field in ("full_objective", "crosscheck_rel_diff", "crosscheck_abs_diff",
+                      "reported_reconstruction_err"):
             for value in (math.nan, math.inf, -math.inf, ""):
                 with self.subTest(field=field, value=value):
                     with self.assertRaisesRegex(SystemExit, field):
                         check_smoke([dict(self.rows[0], **{field: value}), *self.rows[1:]])
+
+    def test_missing_reported_error(self):
+        del self.rows[0]["reported_reconstruction_err"]
+        with self.assertRaisesRegex(SystemExit, "reported_reconstruction_err"):
+            check_smoke(self.rows)
+
+    def test_invalid_reported_error_exits_nonzero(self):
+        for value in ("NaN", "Inf", "-Inf", ""):
+            with self.subTest(value=value):
+                self.check_invalid_report(value)
+
+    def check_invalid_report(self, value):
+        # Change only the runner's reported norm. W/H and loss stay intact.
+        code = """
+import runpy
+import subprocess
+from unittest.mock import patch
+real_run = subprocess.run
+def inject(cmd, **kwargs):
+    proc = real_run(cmd, **kwargs)
+    if cmd[:2] == ["moon", "run"]:
+        lines = proc.stdout.splitlines()
+        fields = lines[0].split(",")
+        assert fields[1] == "ok"
+        fields[5] = INJECTED_VALUE
+        lines[0] = ",".join(fields)
+        proc.stdout = "\\n".join(lines)
+    return proc
+with patch("subprocess.run", inject):
+    runpy.run_path("run_experiments.py", run_name="__main__")
+"""
+        code = code.replace("INJECTED_VALUE", repr(value))
+        with tempfile.TemporaryDirectory() as out:
+            proc = subprocess.run(
+                [sys.executable, "-c", code, "--smoke", "--out", out],
+                cwd=HERE, capture_output=True, text=True,
+            )
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("FATAL: smoke nmflib", proc.stderr)
+            expected = repr(float(value)) if value else "None"
+            self.assertIn(f"reported_reconstruction_err={expected}", proc.stderr)
+            with (Path(out) / "results_smoke.csv").open(encoding="utf-8") as f:
+                rows = list(csv.DictReader(f))
+            self.assertEqual(len(rows), 6)
+            bad = [r for r in rows if not r["reported_reconstruction_err"]
+                   or not math.isfinite(float(r["reported_reconstruction_err"]))]
+            self.assertEqual(len(bad), 1)
+            self.assertTrue(math.isfinite(float(bad[0]["reconstruction_error"])))
 
     def test_fit_error_exits_nonzero(self):
         code = """
