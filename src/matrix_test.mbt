@@ -256,6 +256,17 @@ test "matrix: new does not share caller storage" {
 }
 
 ///|
+test "matrix: row-major export is independent" {
+  let m = mat(2, 2, [1.0, 2.0, 3.0, 4.0])
+  let entries = m.to_array()
+  assert_eq(entries, [1.0, 2.0, 3.0, 4.0])
+  entries[0] = nan()
+  assert_eq(m.get(0, 0), Ok(1.0))
+  m.set(1, 1, 5.0).unwrap()
+  assert_eq(entries[3], 4.0)
+}
+
+///|
 test "matrix: public products reject non-finite results" {
   let large = mat(1, 1, [1.0e200])
   assert_true(@nmf.matmul(large, large) is Err(@nmf.NumericalError(_)))

@@ -17,6 +17,9 @@ from __future__ import annotations
 
 import csv
 import math
+import subprocess
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -25,7 +28,7 @@ import numpy as np
 import generate_data
 import nmf_reference
 import objective
-from run_experiments import RESULT_FIELDS
+from run_experiments import COMBOS, RESULT_FIELDS, case_id, check_smoke
 
 HERE = Path(__file__).parent
 
@@ -173,6 +176,47 @@ class TestSklearnReproducibility(unittest.TestCase):
         np.testing.assert_array_equal(a["w"], b["w"])
         np.testing.assert_array_equal(a["h"], b["h"])
         self.assertEqual(a["n_iter"], b["n_iter"])
+
+
+class TestSmoke(unittest.TestCase):
+    def setUp(self):
+        self.rows = [
+            dict(run_id=case_id("A1", solver, loss, "none", "Random", 42),
+                 impl=impl, status="ok", objective_status="ok",
+                 full_objective=1.0, crosscheck_rel_diff=0.0, crosscheck_abs_diff=0.0)
+            for solver, loss in COMBOS for impl in ("nmflib", "sklearn")
+        ]
+
+    def test_missing_or_duplicate_result(self):
+        check_smoke(self.rows)
+        with self.assertRaisesRegex(SystemExit, "missing"):
+            check_smoke(self.rows[:-1])
+        with self.assertRaisesRegex(SystemExit, "missing"):
+            check_smoke(self.rows[:-1] + [self.rows[0]])
+
+    def test_invalid_metrics(self):
+        for field in ("full_objective", "crosscheck_rel_diff", "crosscheck_abs_diff"):
+            for value in (math.nan, math.inf, -math.inf, ""):
+                with self.subTest(field=field, value=value):
+                    with self.assertRaisesRegex(SystemExit, field):
+                        check_smoke([dict(self.rows[0], **{field: value}), *self.rows[1:]])
+
+    def test_fit_error_exits_nonzero(self):
+        code = """
+import runpy
+from unittest.mock import patch
+with patch("nmf_reference.fit_sklearn", side_effect=RuntimeError("injected")):
+    runpy.run_path("run_experiments.py", run_name="__main__")
+"""
+        with tempfile.TemporaryDirectory() as out:
+            proc = subprocess.run(
+                [sys.executable, "-c", code, "--smoke", "--out", out],
+                cwd=HERE, capture_output=True, text=True,
+            )
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("ERROR sklearn", proc.stdout, proc.stderr)
+            self.assertIn("RuntimeError: injected", proc.stdout)
+            self.assertIn("FATAL: smoke", proc.stderr)
 
 
 class TestResultsSchema(unittest.TestCase):

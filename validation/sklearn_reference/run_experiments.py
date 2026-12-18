@@ -240,6 +240,27 @@ def base_row(c, impl, datasets):
     }
 
 
+def check_smoke(rows):
+    # Independent of the generated cases so a shortened grid cannot pass.
+    expected = {
+        (case_id("A1", solver, loss, "none", "Random", 42), impl)
+        for solver, loss in [("MU", "frobenius"), ("CD", "frobenius"), ("MU", "kl")]
+        for impl in ("nmflib", "sklearn")
+    }
+    actual = {(r["run_id"], r["impl"]) for r in rows}
+    if len(rows) != len(expected) or actual != expected:
+        sys.exit(f"FATAL: smoke expected 6 distinct results, got {len(rows)} rows; "
+                 f"missing={expected - actual}, unexpected={actual - expected}")
+    for r in rows:
+        label = f"{r['impl']} {r['run_id']}"
+        if r["status"] != "ok" or r["objective_status"] != "ok":
+            sys.exit(f"FATAL: smoke failed for {label}")
+        for field in ("full_objective", "crosscheck_rel_diff", "crosscheck_abs_diff"):
+            value = r.get(field)
+            if value in ("", None) or not math.isfinite(value):
+                sys.exit(f"FATAL: smoke {label} has invalid {field}={value!r}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--smoke", action="store_true")
@@ -410,6 +431,8 @@ def main():
         print(f"FATAL: crosscheck mismatch beyond rel 1e-8 AND abs 1e-9: "
               f"{cross_fail}", file=sys.stderr)
         sys.exit(2)
+    if args.smoke:
+        check_smoke(rows)
 
 
 if __name__ == "__main__":

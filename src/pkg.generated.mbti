@@ -1,0 +1,108 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "L1r0gn/NMFlib/src"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn frobenius_norm(Matrix) -> Result[Double, NMFError]
+
+pub fn frobenius_objective(Matrix, Matrix, Matrix) -> Result[Double, NMFError]
+
+pub fn kl_divergence(Matrix, Matrix) -> Result[Double, NMFError]
+
+pub fn matmul(Matrix, Matrix) -> Result[Matrix, NMFError]
+
+pub fn matmul_a_bt(Matrix, Matrix) -> Result[Matrix, NMFError]
+
+pub fn matmul_at_b(Matrix, Matrix) -> Result[Matrix, NMFError]
+
+pub fn sparsity(Array[Double]) -> Result[Double, NMFError]
+
+pub fn transpose(Matrix) -> Matrix
+
+// Errors
+
+// Types and methods
+type Fitted
+
+pub(all) enum Init {
+  Random
+  NNDSVD
+  NNDSVDa
+}
+
+pub(all) enum Loss {
+  Frobenius
+  KLDivergence
+}
+
+pub struct Matrix {
+  rows : Int32
+  cols : Int32
+  // private fields
+}
+pub fn Matrix::cols(Self) -> Int32
+pub fn Matrix::get(Self, Int32, Int32) -> Result[Double, NMFError]
+pub fn Matrix::new(Int32, Int32, Array[Double]) -> Result[Self, NMFError]
+pub fn Matrix::rows(Self) -> Int32
+pub fn Matrix::set(Self, Int32, Int32, Double) -> Result[Unit, NMFError]
+pub fn Matrix::to_array(Self) -> Array[Double]
+pub fn Matrix::zeros(Int32, Int32) -> Result[Self, NMFError]
+
+pub struct NMF {
+  config : NMFConfig
+  mut fitted : Fitted?
+}
+pub fn NMF::converged(Self) -> Result[Bool, NMFError]
+pub fn NMF::fit(Self, Matrix) -> Result[Unit, NMFError]
+pub fn NMF::fit_transform(Self, Matrix) -> Result[Matrix, NMFError]
+pub fn NMF::h(Self) -> Result[Matrix, NMFError]
+pub fn NMF::inverse_transform(Self, Matrix) -> Result[Matrix, NMFError]
+pub fn NMF::loss_value(Self) -> Result[Double, NMFError]
+pub fn NMF::n_iter(Self) -> Result[Int32, NMFError]
+pub fn NMF::new(NMFConfig) -> Self
+pub fn NMF::reconstruction_error(Self, Matrix) -> Result[Double, NMFError]
+pub fn NMF::transform(Self, Matrix) -> Result[Matrix, NMFError]
+pub fn NMF::w(Self) -> Result[Matrix, NMFError]
+
+pub struct NMFConfig {
+  n_components : Int32
+  solver : Solver
+  loss : Loss
+  init : Init
+  max_iter : Int32
+  tol : Double
+  seed : UInt64
+  l1_reg : Double
+  l2_reg : Double
+}
+pub fn NMFConfig::new(n_components~ : Int32, solver? : Solver, loss? : Loss, init? : Init, max_iter? : Int32, tol? : Double, seed? : UInt64, l1_reg? : Double, l2_reg? : Double) -> Self
+
+pub(all) enum NMFError {
+  DimensionMismatch(String)
+  NegativeEntry(Int32, Int32)
+  InvalidRank(Int32)
+  InvalidConfig(String)
+  InvalidMatrixShape(String)
+  NumericalError(String)
+  NotFitted
+}
+pub fn NMFError::equal(Self, Self) -> Bool
+pub fn NMFError::not_equal(Self, Self) -> Bool
+pub fn NMFError::output(Self, &Logger) -> Unit
+pub fn NMFError::to_repr(Self) -> @debug.Repr
+pub fn NMFError::to_string(Self) -> String
+pub impl Eq for NMFError
+pub impl Show for NMFError
+pub impl @debug.Debug for NMFError
+
+pub(all) enum Solver {
+  MU
+  CD
+}
+
+// Type aliases
+
+// Traits
