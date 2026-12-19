@@ -226,3 +226,50 @@ test "Frobenius transform ignores unsupported columns only during optimization" 
     assert_eq(m.converged(), stopped)
   }
 }
+
+///|
+test "KL rank one with representable factors beyond the square range" {
+  for
+    (init, seed, x) in [
+      (@nmf.NNDSVD, 42UL, 1.0e155),
+      (@nmf.NNDSVDa, 42UL, 1.0e155),
+      (@nmf.Random, 42UL, 1.0e308),
+      (@nmf.Random, 0UL, 1.0e308),
+    ] {
+    let m = @nmf.NMF::new(
+      @nmf.NMFConfig::new(n_components=1, loss=KLDivergence, init~, seed~),
+    )
+    let w = m.fit_transform(@nmf.Matrix::new(1, 1, [x]).unwrap()).unwrap()
+    let y = m.inverse_transform(w).unwrap().to_array()[0]
+    assert_true((y / x - 1.0).abs() < 1.0e-14)
+  }
+}
+
+///|
+test "KL pure L1 transform matches the fixed-H scalar optimum" {
+  let m = @nmf.NMF::new(
+    @nmf.NMFConfig::new(
+      n_components=1,
+      loss=KLDivergence,
+      init=NNDSVD,
+      l1_reg=1.0,
+    ),
+  )
+  m.fit(@nmf.Matrix::new(1, 1, [1.0]).unwrap()).unwrap()
+  let h = m.h().unwrap().to_array()[0]
+  let w = m
+    .transform(@nmf.Matrix::new(1, 1, [1.0e155]).unwrap())
+    .unwrap()
+    .to_array()[0]
+  assert_true((w / (1.0e155 / (h + 1.0)) - 1.0).abs() < 1.0e-14)
+}
+
+///|
+test "KL linear term offsets an unrepresentable log product" {
+  let x = @nmf.Matrix::new(1, 1, [1.0e308]).unwrap()
+  let y = @nmf.Matrix::new(1, 1, [1.0e307]).unwrap()
+  assert_true(
+    (@nmf.kl_divergence(x, y).unwrap() / 1.402585092994046e308 - 1.0).abs() <
+    1.0e-14,
+  )
+}

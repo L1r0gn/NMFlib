@@ -39,18 +39,6 @@ fn svd_zero_component(m : Int32, n : Int32) -> SvdComponent {
 }
 
 ///|
-/// Euclidean norm with overflow reporting. Underflow to 0 is allowed and is
-/// interpreted by callers as a numerically zero vector.
-fn svd_vector_norm(x : Array[Double]) -> Result[Double, NMFError] {
-  let mut s = 0.0
-  for value in x {
-    s = s + value * value
-  }
-  if s.is_nan() || s.is_inf() {
-    return Err(NumericalError("internal SVD vector norm overflowed"))
-  }
-  Ok(s.sqrt())
-}
 
 ///|
 /// Deterministic strictly-positive unit start vector from SplitMix64.
@@ -63,7 +51,7 @@ fn svd_initial_vector(
   for i in 0..<n {
     vec[i] = rng.next_double()
   }
-  let norm = match svd_vector_norm(vec) {
+  let norm = match scaled_norm(vec) {
     Ok(x) => x
     Err(e) => return Err(e)
   }
@@ -115,7 +103,7 @@ fn svd_top_singular(
       }
       u[i] = s
     }
-    let sigma = match svd_vector_norm(u) {
+    let sigma = match scaled_norm(u) {
       Ok(x) => x
       Err(e) => return Err(e)
     }
@@ -133,7 +121,7 @@ fn svd_top_singular(
       }
       v_next[j] = s
     }
-    let norm_v = match svd_vector_norm(v_next) {
+    let norm_v = match scaled_norm(v_next) {
       Ok(x) => x
       Err(e) => return Err(e)
     }
@@ -166,7 +154,7 @@ fn svd_top_singular(
     }
     u[i] = s
   }
-  let sigma = match svd_vector_norm(u) {
+  let sigma = match scaled_norm(u) {
     Ok(x) => x
     Err(e) => return Err(e)
   }

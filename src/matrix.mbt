@@ -295,9 +295,14 @@ pub fn matmul_a_bt(a : Matrix, b : Matrix) -> Result[Matrix, NMFError] {
 /// Accumulate a scaled sum of squares. Only ratios bounded by one are
 /// squared, so a representable norm survives overflow or underflow of x².
 pub fn frobenius_norm(a : Matrix) -> Result[Double, NMFError] {
+  scaled_norm(a.data)
+}
+
+///|
+fn scaled_norm(data : Array[Double]) -> Result[Double, NMFError] {
   let mut scale = 0.0
   let mut ssq = 0.0
-  for value in a.data {
+  for value in data {
     let x = value.abs()
     if x.is_nan() || x.is_inf() {
       return Err(NumericalError("non-finite entry in Frobenius norm"))

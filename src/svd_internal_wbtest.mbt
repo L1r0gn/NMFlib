@@ -46,8 +46,8 @@ fn svd_test_factor_ok(c : SvdComponent, m : Int32, n : Int32) -> Unit raise {
       assert_eq(x, 0.0)
     }
   } else {
-    let un = svd_test_double(svd_vector_norm(c.u))
-    let vn = svd_test_double(svd_vector_norm(c.v))
+    let un = svd_test_double(scaled_norm(c.u))
+    let vn = svd_test_double(scaled_norm(c.v))
     assert_true((un - 1.0).abs() < 1.0e-8)
     assert_true((vn - 1.0).abs() < 1.0e-8)
   }
