@@ -47,8 +47,12 @@ fn reg_penalty(
         NumericalError("regularization penalty: invalid W entry at \{idx}"),
       )
     }
-    l1_sum = l1_sum + x
-    l2_sum = l2_sum + x * x
+    if reg.l1 > 0.0 {
+      l1_sum += x
+    }
+    if reg.l2 > 0.0 {
+      l2_sum += x * x
+    }
     if l1_sum.is_nan() || l1_sum.is_inf() || l2_sum.is_nan() || l2_sum.is_inf() {
       return Err(NumericalError("regularization penalty: W sum overflowed"))
     }
@@ -62,8 +66,12 @@ fn reg_penalty(
           NumericalError("regularization penalty: invalid H entry at \{idx}"),
         )
       }
-      l1_sum = l1_sum + x
-      l2_sum = l2_sum + x * x
+      if reg.l1 > 0.0 {
+        l1_sum += x
+      }
+      if reg.l2 > 0.0 {
+        l2_sum += x * x
+      }
       if l1_sum.is_nan() ||
         l1_sum.is_inf() ||
         l2_sum.is_nan() ||
@@ -189,10 +197,20 @@ pub fn frobenius_objective(
 ///|
 /// For close positive arguments, evaluate x * (r - ln(1+r)) via
 /// r²/2 - r³/3 + ... . At |r| <= 1/8 the tail decreases geometrically.
-/// For distant arguments use separate logs to avoid ratio overflow.
+/// Use separate logs when the ratio would overflow or underflow.
 fn kl_positive_term(x : Double, y : Double) -> Double {
   let diff = y - x
   if diff.abs() > 0.125 * x {
+    if x > y {
+      // Combine the negative linear term before scaling by x.
+      let ratio = x / y
+      let log_ratio = if ratio.is_inf() {
+        @math.ln(x) - @math.ln(y)
+      } else {
+        @math.ln(ratio)
+      }
+      return x * (log_ratio + diff / x)
+    }
     return x * (@math.ln(x) - @math.ln(y)) + diff
   }
   let r = diff / x

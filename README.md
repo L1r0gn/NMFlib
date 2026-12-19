@@ -19,10 +19,10 @@ New document 0 -> Topic 0
 
 ## 安装使用
 
-在调用方的模块根目录运行以下命令，从 Mooncakes 安装 `0.1.4`。从旧版本升级时，请先查看下方的迁移说明。
+在调用方的模块根目录运行以下命令，从 Mooncakes 安装 `0.1.5`。从旧版本升级时，请先查看下方的迁移说明。
 
 ```bash
-moon add L1r0gn/NMFlib@0.1.4
+moon add L1r0gn/NMFlib@0.1.5
 ```
 
 在调用方的 `moon.pkg` 中导入库包。若已有 `import` 块，只需加入带 `@nmf` 的那一行。
@@ -146,8 +146,8 @@ moon run examples/quickstart
 
 ```text
 W: 3x2, H: 2x3
-iterations=64, converged=true
-reconstruction error = 1.8065620213588325
+iterations=65, converged=true
+reconstruction error = 1.8064767036023581
 ```
 
 以上为精简版；`examples/quickstart/main.mbt` 提供同一流程的完整示例，逐项处理 `Result` 错误而不使用 `unwrap()`。
@@ -183,7 +183,9 @@ $$
 
 - `model.loss_value()` 返回数据损失与正则项之和。比较不同随机种子的拟合结果时，应保持数据、秩、损失函数和正则化参数一致。
 - `model.reconstruction_error(v)` 始终返回 Frobenius 范数 `‖V − WH‖_F`，即使训练使用 KL 损失也一样。启用正则化后，完整目标更低的模型可能有更大的重构误差。
-- `model.converged()` 表示是否满足停止判据。默认 `max_iter=200`、`tol=1e-4`。求解器检查相邻两轮完整目标的相对变化，并考虑浮点舍入噪声。`tol` 不直接限制梯度或重构误差。
+- `model.converged()` 表示是否满足停止判据。默认 `max_iter=200`、`tol=1e-4`。求解器检查相邻两轮完整目标的相对变化，并考虑浮点舍入噪声。Frobenius 训练在正容差下要求连续两次变化满足判据，目标为零时可直接停止。短暂平台仍可能持续多轮，收敛不保证全局最优。`tol` 不直接限制梯度或重构误差。
+
+固定 H 推理时，若 H 某列全为零，该列对 Frobenius 目标只贡献常数，不参与初始化、缩放或停止判断。完整重构误差仍包含该列。严格 KL 下，该列有正观测时仍返回错误。
 
 训练成功后，先检查 `model.converged()` 和 `model.n_iter()`。若已用完迭代预算仍未收敛，可保持种子和其他参数不变，将 `max_iter` 提高到 2000 后重新拟合。若已收敛但需要更高精度，可降低 `tol` 并增加迭代预算。使用随机初始化时，建议比较多个种子的结果。
 
