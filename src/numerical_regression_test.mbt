@@ -11,48 +11,44 @@ test "regularized transform is independent of batch composition and row order" {
       @nmf.NMFConfig::new(n_components=2, solver~, loss~, l2_reg=0.1),
     )
     assert_eq(model.fit(v), Ok(()))
-    let h = model.h().unwrap()
+    let h = model.h().unwrap().to_array()
     for scale in [1.0e-5, 1.0e-8] {
-      let x = @nmf.Matrix::new(
-        1,
-        3,
-        Array::makei(3, fn(j) { scale * h.data[j] }),
-      ).unwrap()
+      let x = @nmf.Matrix::new(1, 3, Array::makei(3, fn(j) { scale * h[j] })).unwrap()
       let batch = @nmf.Matrix::new(
         3,
         3,
         Array::makei(9, fn(j) {
           if j >= 3 && j < 6 {
-            h.data[j - 3] + h.data[j]
+            h[j - 3] + h[j]
           } else {
-            x.data[j % 3]
+            x.get(0, j % 3).unwrap()
           }
         }),
       ).unwrap()
       let w = model.transform(x).unwrap()
-      let y = model.inverse_transform(w).unwrap()
+      let y = model.inverse_transform(w).unwrap().to_array()
       let mut err = 0.0
       let mut norm = 0.0
       for j in 0..<3 {
-        let diff = y.data[j] / scale - h.data[j]
+        let diff = y[j] / scale - h[j]
         err += diff * diff
-        norm += h.data[j] * h.data[j]
+        norm += h[j] * h[j]
       }
       assert_true((err / norm).sqrt() < 0.08)
       if loss is @nmf.Frobenius {
         // Twice the W-only objective divided by scale². [scale,0] gives 0.1.
-        for value in w.data {
+        for value in w.to_array() {
           err += 0.1 * (value / scale) * (value / scale)
         }
         assert_true(err <= 0.1)
       }
-      let wb = model.transform(batch).unwrap()
+      let wb = model.transform(batch).unwrap().to_array()
       for j in 0..<2 {
-        assert_eq(wb.data[j], w.data[j])
-        assert_eq(wb.data[4 + j], w.data[j])
+        assert_eq(wb[j], w.get(0, j).unwrap())
+        assert_eq(wb[4 + j], w.get(0, j).unwrap())
       }
     }
-    assert_eq(model.h().unwrap().data, h.data)
+    assert_eq(model.h().unwrap().to_array(), h)
   }
 }
 
@@ -66,9 +62,9 @@ test "CD preserves tiny rows and columns of an exact rank-one matrix" {
     let w = model.fit_transform(v).unwrap()
     assert_eq(model.converged(), Ok(true))
     for coeff in [w, model.transform(v).unwrap()] {
-      let y = model.inverse_transform(coeff).unwrap()
+      let y = model.inverse_transform(coeff).unwrap().to_array()
       for j in 0..<4 {
-        assert_true((y.data[j] / data[j] - 1.0).abs() < 1.0e-12)
+        assert_true((y[j] / data[j] - 1.0).abs() < 1.0e-12)
       }
     }
   }
@@ -105,9 +101,9 @@ test "KL rank-one fit and prediction succeed across scales" {
     )
     assert_eq(model.fit(v), Ok(()))
     for w in [model.w().unwrap(), model.transform(v).unwrap()] {
-      let y = model.inverse_transform(w).unwrap()
+      let y = model.inverse_transform(w).unwrap().to_array()
       for j in 0..<6 {
-        assert_true((y.data[j] / v.data[j] - 1.0).abs() < 1.0e-12)
+        assert_true((y[j] / v.get(j / 2, j % 2).unwrap() - 1.0).abs() < 1.0e-12)
       }
     }
   }
@@ -124,13 +120,13 @@ test "MU preserves extreme mixed-scale rows and columns in fit and transform" {
     for seed in [0UL, 42UL, 99UL] {
       let m = @nmf.NMF::new(@nmf.NMFConfig::new(n_components=1, seed~))
       let w = m.fit_transform(v).unwrap()
-      let y = m.inverse_transform(w).unwrap()
+      let y = m.inverse_transform(w).unwrap().to_array()
       for j in 0..<4 {
-        assert_true((y.data[j] / data[j] - 1.0).abs() < 1.0e-12)
+        assert_true((y[j] / data[j] - 1.0).abs() < 1.0e-12)
       }
-      let z = m.inverse_transform(m.transform(v).unwrap()).unwrap()
+      let z = m.inverse_transform(m.transform(v).unwrap()).unwrap().to_array()
       for j in 0..<4 {
-        assert_true((z.data[j] / data[j] - 1.0).abs() < 1.0e-12)
+        assert_true((z[j] / data[j] - 1.0).abs() < 1.0e-12)
       }
     }
   }
@@ -172,9 +168,9 @@ test "tiny Frobenius prediction preserves the fixed-H regularized objective" {
       ),
     )
     assert_eq(m.fit(@nmf.Matrix::new(1, 1, [2.0]).unwrap()), Ok(()))
-    let h = m.h().unwrap().data[0]
+    let h = m.h().unwrap().get(0, 0).unwrap()
     let x = @nmf.Matrix::new(1, 1, [1.0e-200]).unwrap()
-    let w = m.transform(x).unwrap().data[0]
+    let w = m.transform(x).unwrap().get(0, 0).unwrap()
     let expected = (h - 0.1) / (h * h + 0.1)
     assert_true((w / 1.0e-200 - expected).abs() < 1.0e-6)
   }

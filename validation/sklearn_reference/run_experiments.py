@@ -163,7 +163,7 @@ def generate_moonbit_cases(cases, datasets, path: Path):
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def run_moonbit(cases, datasets):
+def run_moonbit(cases, datasets, *, smoke=False):
     generate_moonbit_cases(cases, datasets, RUNNER / "cases_gen.mbt")
     t0 = time.perf_counter()
     proc = subprocess.run(
@@ -192,7 +192,8 @@ def run_moonbit(cases, datasets):
             )
             results[cid] = dict(
                 status="ok", n_iter=int(f[2]), converged=f[3] == "true",
-                loss_value=float(f[4]), recon=float(f[5]), w=w, h=h,
+                loss_value=float(f[4]), w=w, h=h,
+                recon=None if smoke and not f[5].strip() else float(f[5]),
             )
         else:
             results[cid] = dict(status="error", error=parts[2])
@@ -240,6 +241,30 @@ def base_row(c, impl, datasets):
     }
 
 
+def check_smoke(rows):
+    # Independent of the generated cases so a shortened grid cannot pass.
+    expected = {
+        (case_id("A1", solver, loss, "none", "Random", 42), impl)
+        for solver, loss in [("MU", "frobenius"), ("CD", "frobenius"), ("MU", "kl")]
+        for impl in ("nmflib", "sklearn")
+    }
+    actual = {(r["run_id"], r["impl"]) for r in rows}
+    if len(rows) != len(expected) or actual != expected:
+        sys.exit(f"FATAL: smoke expected 6 distinct results, got {len(rows)} rows; "
+                 f"missing={expected - actual}, unexpected={actual - expected}")
+    for r in rows:
+        label = f"{r['impl']} {r['run_id']}"
+        if r["status"] != "ok" or r["objective_status"] != "ok":
+            sys.exit(f"FATAL: smoke failed for {label}")
+        fields = ("full_objective", "crosscheck_rel_diff", "crosscheck_abs_diff")
+        if r["impl"] == "nmflib":
+            fields += ("reported_reconstruction_err",)
+        for field in fields:
+            value = r.get(field)
+            if value in ("", None) or not math.isfinite(value):
+                sys.exit(f"FATAL: smoke {label} has invalid {field}={value!r}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--smoke", action="store_true")
@@ -254,7 +279,7 @@ def main():
     print(f"cases per implementation: {len(cases)} "
           f"({'smoke' if args.smoke else 'full grid'})", flush=True)
 
-    mb_results, mb_wall = run_moonbit(cases, datasets)
+    mb_results, mb_wall = run_moonbit(cases, datasets, smoke=args.smoke)
     print(f"MoonBit runner finished in {mb_wall:.2f}s", flush=True)
 
     rows = []
@@ -270,7 +295,7 @@ def main():
                        hit_max_iter=r["n_iter"] >= MAX_ITER,
                        fit_seconds="",  # no per-fit timing via public API
                        reported_loss_value=r["loss_value"],
-                       reported_reconstruction_err=r["recon"])
+                       reported_reconstruction_err=r.get("recon") if args.smoke else r["recon"])
             met = independent_metrics(
                 v, r["w"], r["h"], c["loss"], c["l1_reg"], c["l2_reg"])
             row.update(met)
@@ -410,6 +435,8 @@ def main():
         print(f"FATAL: crosscheck mismatch beyond rel 1e-8 AND abs 1e-9: "
               f"{cross_fail}", file=sys.stderr)
         sys.exit(2)
+    if args.smoke:
+        check_smoke(rows)
 
 
 if __name__ == "__main__":

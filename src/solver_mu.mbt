@@ -394,19 +394,33 @@ fn kl_ratio_into(
 }
 
 ///|
-/// MU-KL H update from a precomputed ratio matrix:
-/// `H ← H ⊙ (WᵀR) ⊘ (colsum(W) + l1 + l2·H)`.
-///
-/// The `l1`/`l2·H` terms are the derivatives of `l1·ΣH` and `(l2/2)‖H‖²_F`;
-/// they enter the denominator as the auxiliary-function (MM) update requires.
-/// With `no_reg` the denominator is exactly `colsum(W)`.
-///
-/// A zero denominator means the corresponding W column is all zero *and*
-/// both regularization strengths are zero (or `l2·H` is exactly zero): that H
-/// entry has no influence on WH and no penalty gradient, so it is
-/// canonicalized to zero instead of dividing by zero. The same rule is used in
-/// the W update. No epsilon floor is used; positive denominators are used
-/// exactly.
+/// Jensen's bound for -V log(WH) uses the old component shares.
+/// Per coordinate, minimize b*x - a*log(x) + l2*x²/2, where
+/// a = old*num and b = sum of the fixed factor + l1.
+/// Solve l2*x² + b*x = a, scaling by the dominant term to avoid
+/// cancellation and squaring large coefficients.
+fn kl_coordinate(old : Double, num : Double, b : Double, l2 : Double) -> Double {
+  if l2 == 0.0 {
+    return mu_mul_div(old, num, b)
+  }
+  if old == 0.0 || num == 0.0 {
+    return 0.0
+  }
+  let root_a = old.sqrt() * num.sqrt()
+  let root_l2 = l2.sqrt()
+  let ratio = b / root_a / root_l2
+  if ratio > 1.0 {
+    let t = 1.0 / ratio
+    mu_mul_div(old, num, b) / (0.5 + (0.25 + t * t).sqrt())
+  } else {
+    let t = 0.5 * ratio
+    root_a / root_l2 / (t + (1.0 + t * t).sqrt())
+  }
+}
+
+///|
+/// H update with num = WᵀR. A zero column sum and zero L1
+/// leave only the quadratic penalty, minimized at zero.
 fn kl_update_h_from_ratio(
   w : Matrix,
   ratio : Matrix,
@@ -435,7 +449,7 @@ fn kl_update_h_from_ratio(
     for j in 0..<d {
       let idx = p * d + j
       let old = h.data[idx]
-      let den = colsum[p] + reg.l1 + reg.l2 * old
+      let den = colsum[p] + reg.l1
       if den == 0.0 {
         h.data[idx] = 0.0
       } else {
@@ -445,7 +459,7 @@ fn kl_update_h_from_ratio(
             NumericalError("KL H update: invalid numerator at component \{p}"),
           )
         }
-        let next = mu_mul_div(old, num, den)
+        let next = kl_coordinate(old, num, den, reg.l2)
         if next.is_nan() || next.is_inf() {
           return Err(
             NumericalError("KL H update: non-finite update at component \{p}"),
@@ -467,11 +481,7 @@ fn kl_update_h_from_ratio(
 }
 
 ///|
-/// MU-KL W update from a precomputed ratio matrix:
-/// `W ← W ⊙ (R Hᵀ) ⊘ (rowsum(H) + l1 + l2·W)`. A zero denominator means the
-/// corresponding H row and the regularization gradient are both zero; that W
-/// entry is irrelevant to WH and is canonicalized to zero. No epsilon is
-/// used, and `no_reg` reproduces the T11 denominator exactly.
+/// Symmetric W update with num = R Hᵀ, also used for fixed H.
 fn kl_update_w_from_ratio(
   h : Matrix,
   ratio : Matrix,
@@ -499,7 +509,7 @@ fn kl_update_w_from_ratio(
     for i in 0..<w.rows {
       let idx = i * k + p
       let old = w.data[idx]
-      let den = rowsum[p] + reg.l1 + reg.l2 * old
+      let den = rowsum[p] + reg.l1
       if den == 0.0 {
         w.data[idx] = 0.0
       } else {
@@ -509,7 +519,7 @@ fn kl_update_w_from_ratio(
             NumericalError("KL W update: invalid numerator at component \{p}"),
           )
         }
-        let next = mu_mul_div(old, num, den)
+        let next = kl_coordinate(old, num, den, reg.l2)
         if next.is_nan() || next.is_inf() {
           return Err(
             NumericalError("KL W update: non-finite update at component \{p}"),
@@ -620,7 +630,7 @@ fn mu_kl_fit_from(
 
 ///|
 /// MU-KL transform: H is fixed from training and W is optimized for new data
-/// `X ≈ WH` with `W ← W ⊙ (R Hᵀ) ⊘ (rowsum(H) + l1 + l2·W)`, using the true
+/// `X ≈ WH` with the same W update as fit, using the true
 /// regularized KL objective for convergence. No H retraining, no solver
 /// switch, and no model mutation. The fixed H penalty is excluded.
 fn mu_kl_transform(

@@ -130,7 +130,7 @@ fn doc_term_matrix(
 fn matrix_row(m : @nmf.Matrix, i : Int32) -> Array[Double] {
   let row : Array[Double] = []
   for j in 0..<m.cols() {
-    row.push(m.data[i * m.cols() + j])
+    row.push(m.get(i, j).unwrap())
   }
   row
 }
@@ -152,7 +152,7 @@ fn check_shape(
 fn check_nonneg_finite(name : String, m : @nmf.Matrix) -> Unit {
   for i in 0..<m.rows() {
     for j in 0..<m.cols() {
-      let x = m.data[i * m.cols() + j]
+      let x = m.get(i, j).unwrap()
       require(
         !x.is_nan() && !x.is_inf(),
         "\{name} has non-finite entry at (\{i}, \{j})",
@@ -174,7 +174,7 @@ fn check_no_zero_cols(name : String, m : @nmf.Matrix) -> Unit {
   for j in 0..<m.cols() {
     let mut s = 0.0
     for i in 0..<m.rows() {
-      s = s + m.data[i * m.cols() + j]
+      s = s + m.get(i, j).unwrap()
     }
     require(s > 0.0, "\{name} column \{j} is all zero")
   }
@@ -425,7 +425,7 @@ fn run_demo(
     }
   }
   if valid_rows.length() > 0 {
-    let h_before = h.data.copy()
+    let h_before = h.to_array()
     let data : Array[Double] = []
     for i in valid_rows {
       for x in matrix_row(v_new, i) {
@@ -440,7 +440,7 @@ fn run_demo(
     check_shape("W_new", w_new, valid_rows.length(), rank)
     check_nonneg_finite("W_new", w_new)
     let h_after = unwrap_matrix(model.h(), "h() after transform")
-    require(h_after.data == h_before, "transform modified the trained H")
+    require(h_after.to_array() == h_before, "transform modified the trained H")
     for r, i in valid_rows {
       let row = matrix_row(w_new, r)
       let dominant = argmax(row)

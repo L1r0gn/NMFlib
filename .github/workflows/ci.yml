@@ -33,6 +33,10 @@ jobs:
         run: moon fmt --check
       - name: Check (deny warnings)
         run: moon check --deny-warn
+      - name: Verify public interface snapshot
+        run: |
+          moon info
+          git diff --exit-code -- src/pkg.generated.mbti
       # Build the library and both examples on the default target (wasm).
       - name: Build
         run: moon build
@@ -44,11 +48,8 @@ jobs:
       - uses: actions/checkout@v5
       - name: Install MoonBit (official installer, version-asserted)
         run: bash scripts/ci-install-moonbit.sh
-      # Default target is wasm (moon.mod preferred_target). Runs the whole
-      # suite: Matrix, error, Random, Frobenius/KL loss, MU, CD, NNDSVD,
-      # L1/L2 regularization, NMF API, end-to-end.
-      - name: Run full test suite
-        run: moon test
+      - name: Run full test suite (wasm)
+        run: moon test --target wasm
       # T17: run both examples end-to-end. topic_modeling aborts (non-zero
       # exit) if any runtime self-check fails, so this step gates the pipeline.
       - name: Run examples (quickstart + topic modeling)
@@ -95,7 +96,7 @@ jobs:
         run: bash scripts/ci-install-moonbit.sh
       - name: Install reference dependencies (matplotlib not needed for smoke)
         run: python -m pip install numpy==2.2.6 scipy==1.15.3 scikit-learn==1.7.2
-      - name: Reference tooling self-tests
+      - name: Reference self-tests including smoke failure injection
         working-directory: validation/sklearn_reference
         run: python selftest.py
       - name: Smoke experiment (A1, 3 combos, 1 seed, both implementations)

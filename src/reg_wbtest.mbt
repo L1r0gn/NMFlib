@@ -464,8 +464,13 @@ fn rg_mu_kl_step(
       for i in 0..<n {
         num = num + w.data[i * k + p] * r1.data[i * d + j]
       }
-      let den = colsum + reg.l1 + reg.l2 * h0.data[p * d + j]
-      h.data[p * d + j] = h0.data[p * d + j] * num / den
+      let b = colsum + reg.l1
+      let a = h0.data[p * d + j] * num
+      h.data[p * d + j] = if reg.l2 == 0.0 {
+        a / b
+      } else {
+        ((b * b + 4.0 * reg.l2 * a).sqrt() - b) / (2.0 * reg.l2)
+      }
     }
   }
   // W update, using the ratio from the updated H.
@@ -480,8 +485,13 @@ fn rg_mu_kl_step(
       for j in 0..<d {
         num = num + r2.data[i * d + j] * h.data[p * d + j]
       }
-      let den = rowsum + reg.l1 + reg.l2 * w.data[i * k + p]
-      w.data[i * k + p] = w0.data[i * k + p] * num / den
+      let b = rowsum + reg.l1
+      let a = w0.data[i * k + p] * num
+      w.data[i * k + p] = if reg.l2 == 0.0 {
+        a / b
+      } else {
+        ((b * b + 4.0 * reg.l2 * a).sqrt() - b) / (2.0 * reg.l2)
+      }
     }
   }
   (w, h)

@@ -9,7 +9,7 @@
 /// mismatches, and NaN/Infinity entries. Zero-sized dimensions are allowed
 /// (with empty data); NMF fitting rejects empty matrices separately.
 pub struct Matrix {
-  data : Array[Double]
+  priv data : Array[Double]
   rows : Int32
   cols : Int32
 }
@@ -67,6 +67,12 @@ pub fn Matrix::zeros(rows : Int32, cols : Int32) -> Result[Matrix, NMFError] {
     Ok(_) => ()
   }
   Ok({ data: Array::make(rows * cols, 0.0), rows, cols, })
+}
+
+///|
+/// Returns an independent row-major copy of the entries.
+pub fn Matrix::to_array(self : Matrix) -> Array[Double] {
+  self.data.copy()
 }
 
 ///|
