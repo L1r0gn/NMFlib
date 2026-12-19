@@ -19,7 +19,7 @@ New document 0 -> Topic 0
 
 ## 安装使用
 
-在调用方的模块根目录运行以下命令（需 Mooncakes 已收录 `0.1.3`）：
+本分支正在准备 `0.1.4`。发布前，在调用方的模块根目录安装 Mooncakes 已发布的 `0.1.3`：
 
 ```bash
 moon add L1r0gn/NMFlib@0.1.3
@@ -34,6 +34,18 @@ import {
 ```
 
 现在可用 `@nmf.Matrix::new` 构造矩阵，见[快速开始](#快速开始)。
+
+### 从 0.1.3 迁移到 0.1.4
+
+**不兼容变更**：`0.1.3` 公开的 `Matrix.data` 在 `0.1.4` 中改为私有字段。直接访问底层数组的代码需要修改。迁移后，写入操作会经过矩阵的边界和有限值检查。
+
+| 操作 | 0.1.3 直接访问 | 0.1.4 公共接口 |
+|---|---|---|
+| 读取元素 | `m.data[i * m.cols() + j]` | `m.get(i, j)` |
+| 写入元素 | `m.data[i * m.cols() + j] = x` | `m.set(i, j, x)` |
+| 批量读取 | `m.data` | `m.to_array()` |
+
+`get` 和 `set` 返回 `Result`，调用方需处理错误。`to_array()` 按行优先顺序返回独立副本。批量修改副本后，用 `@nmf.Matrix::new(m.rows(), m.cols(), entries)` 构造新矩阵。
 
 ## 复现 Demo
 
@@ -167,7 +179,13 @@ $$
 (\lVert W\rVert_F^2+\lVert H\rVert_F^2)
 $$
 
-`loss_value()` 返回包含正则项的完整优化目标；`reconstruction_error()` 始终返回不含正则项的 Frobenius 重构误差。
+### 判断训练结果
+
+- `model.loss_value()` 返回数据损失与正则项之和。比较不同随机种子的拟合结果时，应保持数据、秩、损失函数和正则化参数一致。
+- `model.reconstruction_error(v)` 始终返回 Frobenius 范数 `‖V − WH‖_F`，即使训练使用 KL 损失也一样。启用正则化后，完整目标更低的模型可能有更大的重构误差。
+- `model.converged()` 表示是否满足停止判据。默认 `max_iter=200`、`tol=1e-4`。求解器检查相邻两轮完整目标的相对变化，并考虑浮点舍入噪声。`tol` 不直接限制梯度或重构误差。
+
+训练成功后，先检查 `model.converged()` 和 `model.n_iter()`。若已用完迭代预算仍未收敛，可保持种子和其他参数不变，将 `max_iter` 提高到 2000 后重新拟合。若已收敛但需要更高精度，可降低 `tol` 并增加迭代预算。使用随机初始化时，建议比较多个种子的结果。
 
 默认正则化参数均为 `0.0`。负数、NaN 和 Infinity 会被拒绝。
 
@@ -198,11 +216,11 @@ $$
 
 [scikit-learn 对照分析](validation/sklearn_reference/results/analysis.md)和[逐组结果](validation/sklearn_reference/results/summary.csv)记录了 MU/Frobenius、MU/KL 和 CD/Frobenius 的历史实验。[实验说明](validation/sklearn_reference/README.md)给出了配置和复现步骤。
 
-回归用例覆盖[混合量级计算与逐样本推理](src/numerical_regression_test.mbt)、[矩阵复制与乘法溢出](src/matrix_test.mbt)及[固定数值样例](src/fixtures_test.mbt)。
+回归用例覆盖[带 L2 的 MU-KL 解析解、驻点与固定 H 推理](src/kl_l2_test.mbt)、[混合量级计算与逐样本推理](src/numerical_regression_test.mbt)、[矩阵复制与乘法溢出](src/matrix_test.mbt)及[固定数值样例](src/fixtures_test.mbt)。
 
 当前测试体系包括：
 
-- 226 项自动化测试；
+- MoonBit 单元测试与集成测试；
 - wasm、wasm-gc、native、js 四个后端；
 - 21 个固定数值参考 Fixtures；
 - Python Reference Smoke；
