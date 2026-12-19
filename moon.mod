@@ -1,6 +1,6 @@
 name = "L1r0gn/NMFlib"
 
-version = "0.1.4"
+version = "0.1.5"
 
 readme = "README.md"
 

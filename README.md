@@ -19,10 +19,10 @@ New document 0 -> Topic 0
 
 ## 安装使用
 
-在调用方的模块根目录运行以下命令，从 Mooncakes 安装 `0.1.4`。从旧版本升级时，请先查看下方的迁移说明。
+在调用方的模块根目录运行以下命令，从 Mooncakes 安装 `0.1.5`。从旧版本升级时，请先查看下方的迁移说明。
 
 ```bash
-moon add L1r0gn/NMFlib@0.1.4
+moon add L1r0gn/NMFlib@0.1.5
 ```
 
 在调用方的 `moon.pkg` 中导入库包。若已有 `import` 块，只需加入带 `@nmf` 的那一行。
