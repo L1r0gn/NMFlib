@@ -238,6 +238,9 @@ fn mu_frobenius_fit_from(
   let mut loss = prev
   let mut n_iter = 0
   let mut converged = false
+  // Confirm a small change on the next sweep. A single flat step
+  // can occur while a weak component is starting to grow.
+  let mut pending = false
   for iter in 1..<=max_iter {
     n_iter = iter
     // H update.
@@ -277,10 +280,12 @@ fn mu_frobenius_fit_from(
       Err(e) => return Err(e)
     }
     loss = f
-    if converged_within(f, prev, noise, tol) {
+    let small = converged_within(f, prev, noise, tol)
+    if small && (pending || tol == 0.0 || f == 0.0) {
       converged = true
       break
     }
+    pending = small
     prev = f
   }
   Ok({ w, h, n_iter, loss_value: loss, converged, })

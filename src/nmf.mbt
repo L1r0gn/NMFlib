@@ -313,6 +313,8 @@ pub fn NMF::fit_transform(self : NMF, v : Matrix) -> Result[Matrix, NMFError] {
 /// never modified. X must be non-negative and have the same column count as
 /// the training data.
 ///
+/// For Frobenius, columns with zero support in H add a constant to the
+/// objective. They do not affect initialization or stopping.
 /// With KL divergence, if an entire column of H is zero, every W reconstructs
 /// that feature as zero. A positive entry in the corresponding column of X
 /// makes the strict KL loss infinite, so `transform` returns `NumericalError`.
@@ -347,7 +349,25 @@ pub fn NMF::transform(self : NMF, x : Matrix) -> Result[Matrix, NMFError] {
     Frobenius => Some(transform_gram(h))
     KLDivergence => None
   }
-  if x.rows == 1 {
+  // Zero columns of H contribute only a constant to squared error.
+  // Remove it before initialization, scaling and convergence checks.
+  // KL must still reject positive observations without support.
+  let unsupported = []
+  if self.config.loss is Frobenius {
+    for j in 0..<h.cols {
+      let mut supported = false
+      for p in 0..<h.rows {
+        if h.data[p * h.cols + j] > 0.0 {
+          supported = true
+          break
+        }
+      }
+      if !supported {
+        unsupported.push(j)
+      }
+    }
+  }
+  if x.rows == 1 && unsupported.length() == 0 {
     return self.transform_row(x, h, gram)
   }
   let result = zeros_buf(x.rows, h.rows)
@@ -355,6 +375,9 @@ pub fn NMF::transform(self : NMF, x : Matrix) -> Result[Matrix, NMFError] {
   for i in 0..<x.rows {
     for j in 0..<x.cols {
       row.data[j] = x.data[i * x.cols + j]
+    }
+    for j in unsupported {
+      row.data[j] = 0.0
     }
     match self.transform_row(row, h, gram) {
       Err(e) => return Err(e)
